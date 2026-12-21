@@ -73,8 +73,8 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     // Canonical public URLs never expose implementation filenames.
-    const cleanPages={"/login":"/login.html","/setup-admin":"/setup-admin.html","/setup-database":"/setup-database.html","/school-portal":"/school-portal.html","/super-admin":"/super-admin.html"};
-    const legacyToClean={"/login.html":"/login","/setup-admin.html":"/setup-admin","/setup-database.html":"/setup-database","/school-portal.html":"/school-portal","/super-admin.html":"/super-admin"};
+    const cleanPages={"/login":"/login.html","/setup-admin":"/setup-admin.html","/setup-database":"/setup-database.html","/school-portal":"/school-portal.html","/parent-portal":"/parent-portal.html","/super-admin":"/super-admin.html"};
+    const legacyToClean={"/login.html":"/login","/setup-admin.html":"/setup-admin","/setup-database.html":"/setup-database","/school-portal.html":"/school-portal","/parent-portal.html":"/parent-portal","/super-admin.html":"/super-admin"};
     if(legacyToClean[url.pathname]&&!url.pathname.startsWith("/api/"))return Response.redirect(new URL(legacyToClean[url.pathname]+url.search,url),301);
     const route=url.pathname;
     if (route.startsWith("/api/") && !["/api/auth/login","/api/auth/me","/api/auth/logout","/api/health","/api/setup-status","/api/setup-database","/api/school-registration"].includes(route)) {
@@ -381,7 +381,14 @@ export default {
           return Response.redirect(new URL("/login", url), 302);
         }
       }
-      if (!session.is_super_admin && route !== "/school-portal")
+      const familyRole = ["parent","student"].includes(session.role_key);
+      if (route === "/parent-portal" && !familyRole) {
+        const destination = session.is_super_admin ? "/super-admin" : "/school-portal";
+        return Response.redirect(new URL(destination, url), 302);
+      }
+      if (route === "/school-portal" && familyRole)
+        return Response.redirect(new URL("/parent-portal", url), 302);
+      if (!session.is_super_admin && !familyRole && route !== "/school-portal")
         return Response.redirect(new URL("/school-portal", url), 302);
       if (route === "/school-portal" && session.is_super_admin)
         return Response.redirect(new URL("/super-admin", url), 302);
