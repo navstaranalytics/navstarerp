@@ -1179,7 +1179,7 @@ async function loadTimetableArchive(){
     const periods=slots.map(x=>({number:x.number,start:x.start,end:x.end})).filter(x=>Number(x.number)>0);
 
     open.disabled=true;const oldLabel=open.textContent;open.textContent="Preparing teacher timetable…";
-    try{const schoolLabel=$("schoolName")?.textContent||"School";await window.NavstarPDF.downloadTimetable({title:"TEACHER "+teacherName.toLocaleUpperCase(),heading:"WEEKLY TEACHING TIMETABLE",schoolName:schoolLabel,classLabel:"TEACHER "+teacherName.toLocaleUpperCase(),teacherName,teacherTimetable:true,days,periods,breaks:teacherBreaks,items:teacherItems,footerNote:"Navstar Systems · Teacher teaching assignments",popup:previewWindow});message("autoTimetableNotice","Teacher timetable prepared with all allocated classes, learning areas, breaks, lunch and games.");}
+    try{const schoolLabel=$("schoolName")?.textContent||"School";await window.NavstarPDF.downloadTimetable({title:"TEACHER "+teacherName.toLocaleUpperCase(),heading:"WEEKLY TEACHING TIMETABLE",schoolName:schoolLabel,classLabel:"TEACHER "+teacherName.toLocaleUpperCase(),teacherName,teacherTimetable:true,days,periods,breaks:teacherBreaks,items:teacherItems,footerNote:"Navstar Systems · Teacher teaching assignments",popup:previewWindow});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));previewWindow.focus();previewWindow.print();message("autoTimetableNotice","Teacher timetable opened in the print-ready PDF dialog. Choose Save as PDF to keep a selectable, searchable document.");}
     catch(error){message("autoTimetableNotice",error.message||"The teacher timetable could not be prepared.",true)}
     finally{open.disabled=false;open.textContent=oldLabel}
     return;
@@ -1204,7 +1204,8 @@ async function loadTimetableArchive(){
      const schoolLabel=$("schoolName")?.textContent||"School";const streamRecord=streamById.get(String(group.items[0]?.stream_id||"")),streamLabel=streamRecord?.name||group.items[0]?.stream_name||"",termLabel=termById.get(String(group.items[0]?._term||""))?.name||"",classLabel=group.grade+(streamLabel?" - "+streamLabel:"")+(termLabel?" - "+termLabel:""),title=classLabel+" · "+schoolLabel;
      await window.NavstarPDF.downloadTimetable({title,heading:"WEEKLY CLASS TIMETABLE",schoolName:schoolLabel,classLabel,days,periods,breaks,items:group.items,footerNote:"Navstar Systems · Generated "+new Date(group.created).toLocaleString(),popup:previewWindow,append:groupIndex++>0});
     }
-    message("autoTimetableNotice",groups.size+" timetable PDF(s) prepared in the selected scope.");
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));previewWindow.focus();previewWindow.print();
+    message("autoTimetableNotice",groups.size+" timetable(s) are ready in the print dialog. Choose Save as PDF to save one combined, selectable document.");
    }catch(error){message("autoTimetableNotice",error.message||"The timetable PDF could not be prepared.",true)}
    finally{open.disabled=false;open.textContent=oldLabel}
   });
