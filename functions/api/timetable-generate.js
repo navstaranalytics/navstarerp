@@ -100,49 +100,53 @@ export async function onRequestPost({request,env}){
   const scheduleFor=a=>{const profile=scheduleProfileFor(a),saved=savedProfiles.get(profile)||defaultSchedule,schedule={start_time:String(saved.start_time||defaultSchedule.start_time),end_time:String(saved.end_time||defaultSchedule.end_time),period_minutes:Math.max(25,Math.min(120,Math.floor(Number(saved.period_minutes)||defaultSchedule.period_minutes))),lessons_per_day:Number(saved.lessons_per_day)>0?Math.max(2,Math.min(20,Math.floor(Number(saved.lessons_per_day)))):null,days:(Array.isArray(saved.days)?saved.days:defaultSchedule.days).map(Number).filter(x=>x>=1&&x<=7),breaks:(Array.isArray(saved.breaks)?saved.breaks:defaultSchedule.breaks).map(x=>({after_period:Math.floor(Number(x.after_period)),duration_minutes:Math.floor(Number(x.duration_minutes)),label:String(x.label||"Break")})).filter(x=>x.duration_minutes>0)};if(!schedule.lessons_per_day){const oldBreakMinutes=schedule.breaks.reduce((sum,x)=>sum+x.duration_minutes,0),oldAvailable=timeToMinutes(schedule.end_time)-timeToMinutes(schedule.start_time)-oldBreakMinutes;schedule.lessons_per_day=Math.floor(oldAvailable/schedule.period_minutes)}const breakMinutes=schedule.breaks.reduce((sum,x)=>sum+x.duration_minutes,0),expectedEnd=timeToMinutes(schedule.start_time)+schedule.lessons_per_day*schedule.period_minutes+breakMinutes;if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.start_time)||!schedule.days.length||schedule.lessons_per_day<2||schedule.lessons_per_day>20||expectedEnd>1439||schedule.breaks.length>3||schedule.breaks.some(x=>!Number.isInteger(x.after_period)||x.after_period<1||x.after_period>schedule.lessons_per_day||!Number.isInteger(x.duration_minutes)||x.duration_minutes>90)||new Set(schedule.breaks.map(x=>x.after_period)).size!==schedule.breaks.length)throw new Error("The saved "+profile+" schedule is invalid. Check its lesson count, interval positions and durations, then save it again.");schedule.breaks.sort((x,y)=>x.after_period-y.after_period);schedule.end_time=toTime(expectedEnd);stageSchedules[profile]=schedule;return{profile,schedule};};
   const existingRows=await env.DB.prepare("SELECT grade_level_id,stream_id,staff_id,weekday,start_time,end_time,room,generated_run_id FROM timetable_entries WHERE school_id=? AND academic_year_id=? AND (term_id IS ? OR term_id IS NULL)").bind(schoolId,yearId,termId).all();
   const occupied=(existingRows.results||[]).filter(x=>!(x.generated_run_id&&(generationScope==="school"||x.grade_level_id===targetGradeId))).map(x=>({...x,start:timeToMinutes(x.start_time),end:timeToMinutes(x.end_time)}));
-  const planned=[],unplaced=[];
+  const planned=[],unplaced=[],slotCache=new Map(),dailyLoads=new Map(),tasks=[];
   const canUse=(allocation,slot)=>{
    return !occupied.some(x=>{
     const overlap=slot.start<x.end&&slot.end>x.start;
     if(!overlap||Number(x.weekday)!==slot.weekday)return false;
     const sameGrade=x.grade_level_id===allocation.grade_level_id;
     const sameClass=sameGrade&&(x.stream_id===allocation.stream_id||!x.stream_id||!allocation.stream_id);
-    const parallelOptions=false;
-    const sameTeacher=allocation.staff_id&&x.staff_id===allocation.staff_id;
     const explicitParallel=sameGrade&&x.stream_id===allocation.stream_id&&parallelPairs.has([String(x.learning_area_id),String(allocation.learning_area_id)].sort().join("|"));
-    return (sameClass&&!parallelOptions&&!explicitParallel)||sameTeacher;
+    return sameClass&&!explicitParallel;
    });
   };
   for(const allocation of allocations){
-   let dailySlots;try{const selected=scheduleFor(allocation);dailySlots=buildSlots(selected.schedule);}catch(error){return json({ok:false,error:error.message||"A stage schedule is invalid."},400)}
    const weekly=Math.max(1,Math.min(14,Math.floor(Number(allocation.weekly_lessons)||3)));
    const doubles=Math.max(0,Math.min(7,Math.floor(Number(allocation.double_lessons_per_week)||0)));
    if(doubles*2>weekly)return json({ok:false,error:"A curriculum learning area has more double lessons than its weekly lesson requirement. Correct the learning-area settings before generating the timetable."},409);
-   const dailyLoad=new Map();
-   const sessions=[...Array(doubles).fill(2),...Array(weekly-(doubles*2)).fill(1)];
-   for(let sessionIndex=0;sessionIndex<sessions.length;sessionIndex++){
-    const length=sessions[sessionIndex];
-    let found=null;
-    for(const slot of [...dailySlots].sort((a,b)=>(dailyLoad.get(a.weekday)||0)-(dailyLoad.get(b.weekday)||0)||a.period-b.period)){
-     let candidate=[slot];
-     if(length===2){
-      const next=dailySlots.find(x=>x.weekday===slot.weekday&&x.period===slot.period+1&&x.start===slot.end);
-      if(!next)continue;
-      candidate=[slot,next];
-     }
-     if(candidate.every(x=>canUse(allocation,x))){found=candidate;break}
+   const profile=scheduleProfileFor(allocation);
+   if(!slotCache.has(profile)){try{const selected=scheduleFor(allocation);slotCache.set(profile,buildSlots(selected.schedule));}catch(error){return json({ok:false,error:error.message||"A stage schedule is invalid."},400)}}
+   const key=allocation.grade_level_id+":"+(allocation.stream_id||"")+":"+allocation.learning_area_id;
+   dailyLoads.set(key,new Map());
+   for(let n=0;n<doubles;n++)tasks.push({allocation,key,weekly,sessionIndex:n,length:2});
+   for(let n=0;n<weekly-doubles*2;n++)tasks.push({allocation,key,weekly,sessionIndex:doubles+n,length:1});
+  }
+  // Place every double lesson before single lessons so early subjects cannot consume
+  // the only adjacent periods needed by later curriculum areas.
+  tasks.sort((a,b)=>b.length-a.length||b.weekly-a.weekly||String(a.allocation.grade_name).localeCompare(String(b.allocation.grade_name))||String(a.allocation.area_name).localeCompare(String(b.allocation.area_name)));
+  for(const task of tasks){
+   const {allocation,key,weekly,sessionIndex,length}=task,dailySlots=slotCache.get(scheduleProfileFor(allocation)),dailyLoad=dailyLoads.get(key);
+   let found=null;
+   for(const slot of [...dailySlots].sort((a,b)=>(dailyLoad.get(a.weekday)||0)-(dailyLoad.get(b.weekday)||0)||a.period-b.period)){
+    let candidate=[slot];
+    if(length===2){
+     const next=dailySlots.find(x=>x.weekday===slot.weekday&&x.period===slot.period+1&&x.start===slot.end);
+     if(!next)continue;
+     candidate=[slot,next];
     }
-    if(!found){
-     unplaced.push({grade:allocation.grade_name,stream:allocation.stream_name||"All streams",learningArea:allocation.area_name,teacher:allocation.user_id||allocation.staff_id,session:sessionIndex+1,lessonPeriods:length,requiredWeeklyLessons:weekly});
-     continue;
-    }
-    for(const slot of found){
-     const item={...allocation,...slot};
-     planned.push(item);
-     occupied.push({...item,weekday:item.weekday,start:item.start,end:item.end});
-    }
-    dailyLoad.set(found[0].weekday,(dailyLoad.get(found[0].weekday)||0)+length);
+    if(candidate.every(x=>canUse(allocation,x))){found=candidate;break}
    }
+   if(!found){
+    unplaced.push({grade:allocation.grade_name,stream:allocation.stream_name||"All streams",learningArea:allocation.area_name,session:sessionIndex+1,lessonPeriods:length,requiredWeeklyLessons:weekly});
+    continue;
+   }
+   for(const slot of found){
+    const item={...allocation,...slot};
+    planned.push(item);
+    occupied.push({...item,weekday:item.weekday,start:item.start,end:item.end});
+   }
+   dailyLoad.set(found[0].weekday,(dailyLoad.get(found[0].weekday)||0)+length);
   }
   if(unplaced.length)return json({ok:false,generated:0,required:allocations.reduce((sum,x)=>sum+Math.max(1,Math.min(14,Math.floor(Number(x.weekly_lessons)||3))),0),unplaced:unplaced.length,details:unplaced.slice(0,30),error:"The timetable could not fit every curriculum lesson without a class or teacher collision. No timetable entries were saved. Increase available days/periods or review the curriculum lesson requirements and teacher allocations."},409);
   const runId=id(),config={generation_scope:generationScope,target_grade_level_id:targetGradeId||null,combined_class_timetable:combinedClassTimetable,parallel_subject_groups:parallelGroups,weekly_requirements:"from_learning_areas",stage_schedules:stageSchedules};
