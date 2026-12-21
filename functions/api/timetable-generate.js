@@ -115,7 +115,7 @@ export async function onRequestPost({request,env}){
    }
   }
   const parallelPairs=new Set(parallelGroups.flatMap(g=>g.left.flatMap(x=>g.right.map(y=>[x,y].sort().join("|")))));
-  const synchronizedLearningAreas=(Array.isArray(b.synchronized_learning_areas)?b.synchronized_learning_areas:[]).map(group=>({grade_level_id:String(group?.grade_level_id||""),learning_area_ids:[...new Set((Array.isArray(group?.learning_area_ids)?group.learning_area_ids:[]).map(String).filter(Boolean))]})).filter(group=>group.grade_level_id&&group.learning_area_ids.length);
+  const synchronizedLearningAreas=(Array.isArray(b.synchronized_learning_areas)?b.synchronized_learning_areas:[]).map(group=>({grade_level_id:String(group?.grade_level_id||""),learning_area_ids:[...new Set((Array.isArray(group?.learning_area_ids)?group.learning_area_ids:[]).map(String).filter(Boolean))]})).filter(group=>group.grade_level_id&&group.learning_area_ids.length&&grades.some(grade=>String(grade.id)===group.grade_level_id));
   const synchronizedAreaKeys=new Set(synchronizedLearningAreas.flatMap(group=>group.learning_area_ids.map(areaId=>group.grade_level_id+"|"+areaId)));
   for(const group of synchronizedLearningAreas){
    const grade=grades.find(item=>String(item.id)===group.grade_level_id);
