@@ -115,6 +115,14 @@ export async function onRequestPost({request,env}){
    }
   }
   const parallelPairs=new Set(parallelGroups.flatMap(g=>g.left.flatMap(x=>g.right.map(y=>[x,y].sort().join("|")))));
+  const synchronizedLearningAreas=(Array.isArray(b.synchronized_learning_areas)?b.synchronized_learning_areas:[]).map(group=>({grade_level_id:String(group?.grade_level_id||""),learning_area_ids:[...new Set((Array.isArray(group?.learning_area_ids)?group.learning_area_ids:[]).map(String).filter(Boolean))]})).filter(group=>group.grade_level_id&&group.learning_area_ids.length);
+  const synchronizedAreaKeys=new Set(synchronizedLearningAreas.flatMap(group=>group.learning_area_ids.map(areaId=>group.grade_level_id+"|"+areaId)));
+  for(const group of synchronizedLearningAreas){
+   const grade=grades.find(item=>String(item.id)===group.grade_level_id);
+   if(!grade)return json({ok:false,error:"A synchronous learning-area setting refers to a class outside this timetable generation. Refresh the settings and try again."},400);
+   const validIds=new Set(allAreas.filter(area=>String(area.curriculum||"").trim().toLowerCase()===String(grade.curriculum||"").trim().toLowerCase()&&String(area.stage_code||"").trim().toLowerCase()===String(grade.stage_code||"").trim().toLowerCase()).map(area=>String(area.id)));
+   if(group.learning_area_ids.some(areaId=>!validIds.has(areaId)))return json({ok:false,error:"A synchronous learning-area setting contains an area that is not offered in the selected class. Refresh the class settings and try again."},400);
+  }
   if(!combinedClassTimetable){
    const gradeIds=[...new Set(allocations.filter(x=>!x.stream_id).map(x=>x.grade_level_id))];
    if(gradeIds.length){
@@ -168,7 +176,8 @@ export async function onRequestPost({request,env}){
   // This can move earlier lessons when a later double lesson needs their time slot.
   const taskGroups=new Map();
   for(const task of tasks){
-   const groupKey=task.allocation.grade_level_id+":"+(task.allocation.stream_id||"");
+   const hasSynchronousClass=synchronizedLearningAreas.some(group=>group.grade_level_id===String(task.allocation.grade_level_id));
+   const groupKey=task.allocation.grade_level_id+":"+(hasSynchronousClass?"synchronous-class":(task.allocation.stream_id||""));
    if(!taskGroups.has(groupKey))taskGroups.set(groupKey,[]);
    taskGroups.get(groupKey).push(task);
   }
@@ -178,15 +187,24 @@ export async function onRequestPost({request,env}){
    for(let i=0;i<groupTasks.length;i++){
     if(consumed.has(i))continue;
     const task=groupTasks[i],areaId=String(task.allocation.learning_area_id);
-    let partnerIndex=-1;
-    for(let j=i+1;j<groupTasks.length;j++){
-     if(consumed.has(j))continue;
-     const other=groupTasks[j],otherId=String(other.allocation.learning_area_id);
-     if(other.allocation.grade_level_id===task.allocation.grade_level_id&&other.allocation.stream_id===task.allocation.stream_id&&other.sessionIndex===task.sessionIndex&&other.length===task.length&&parallelPairs.has([areaId,otherId].sort().join("|"))){partnerIndex=j;break;}
-    }
     const members=[task];
-    if(partnerIndex>=0){members.push(groupTasks[partnerIndex]);consumed.add(partnerIndex);}
-    consumed.add(i);bundles.push({members,length:task.length});
+    const syncKey=task.allocation.grade_level_id+"|"+areaId;
+    if(synchronizedAreaKeys.has(syncKey)){
+     for(let j=i+1;j<groupTasks.length;j++){
+      if(consumed.has(j))continue;
+      const other=groupTasks[j];
+      if(String(other.allocation.grade_level_id)===String(task.allocation.grade_level_id)&&String(other.allocation.learning_area_id)===areaId&&other.sessionIndex===task.sessionIndex&&other.length===task.length&&String(other.allocation.stream_id||"")!==String(task.allocation.stream_id||"")){
+       members.push(other);consumed.add(j);
+      }
+     }
+    }else{
+     for(let j=i+1;j<groupTasks.length;j++){
+      if(consumed.has(j))continue;
+      const other=groupTasks[j],otherId=String(other.allocation.learning_area_id);
+      if(other.allocation.grade_level_id===task.allocation.grade_level_id&&other.allocation.stream_id===task.allocation.stream_id&&other.sessionIndex===task.sessionIndex&&other.length===task.length&&parallelPairs.has([areaId,otherId].sort().join("|"))){members.push(other);consumed.add(j);break;}
+     }
+    }
+    consumed.add(i);bundles.push({members,length:task.length,synchronized:members.length>1&&synchronizedAreaKeys.has(syncKey)});
    }
    const groupPlanned=[];let searchNodes=0;const searchLimit=Math.max(20000,Math.min(100000,bundles.length*1500));
    const candidateSlots=bundle=>{
@@ -194,7 +212,7 @@ export async function onRequestPost({request,env}){
     for(const slot of dailySlots){
      let candidate=[slot];
      if(bundle.length===2){const next=dailySlots.find(x=>x.weekday===slot.weekday&&x.period===slot.period+1&&x.start===slot.end);if(!next)continue;candidate=[slot,next];}
-     const distinctTeachers=bundle.members.every((member,index)=>!member.allocation.staff_id||bundle.members.slice(0,index).every(other=>String(other.allocation.staff_id||"")!==String(member.allocation.staff_id)));
+     const distinctTeachers=bundle.synchronized||bundle.members.every((member,index)=>!member.allocation.staff_id||bundle.members.slice(0,index).every(other=>String(other.allocation.staff_id||"")!==String(member.allocation.staff_id)));
      if(distinctTeachers&&candidate.every(x=>bundle.members.every(member=>canUse(member.allocation,x))))candidates.push(candidate);
     }
     // Double sessions for each learning area must use distinct weekdays.
@@ -257,7 +275,7 @@ export async function onRequestPost({request,env}){
    }
   }
   if(unplaced.length)return json({ok:false,generated:0,required:allocations.reduce((sum,x)=>sum+Math.max(1,Math.min(14,Math.floor(Number(x.weekly_lessons)||3))),0),unplaced:unplaced.length,details:unplaced.slice(0,30),error:"The timetable could not fit every curriculum lesson into the available class periods. No timetable entries were saved. Review the stage schedules, weekly lesson counts and double-lesson requirements, or add teaching days/periods."},409);
-  const runId=id(),config={generation_scope:generationScope,target_grade_level_id:targetGradeId||null,combined_class_timetable:combinedClassTimetable,parallel_subject_groups:parallelGroups,weekly_requirements:"from_learning_areas",stage_schedules:stageSchedules};
+  const runId=id(),config={generation_scope:generationScope,target_grade_level_id:targetGradeId||null,combined_class_timetable:combinedClassTimetable,parallel_subject_groups:parallelGroups,synchronized_learning_areas:synchronizedLearningAreas,weekly_requirements:"from_learning_areas",stage_schedules:stageSchedules};
   const snapshot=planned.map(x=>({grade_level_id:x.grade_level_id,grade_name:x.grade_name,stream_id:x.stream_id||null,stream_name:x.stream_name||"All streams",schedule_profile:scheduleProfileFor(x),period:x.period,learning_area_id:x.learning_area_id,learning_area:x.area_name,staff_id:x.staff_id,teacher:x.teacher_name||x.user_id||x.staff_id||"Unassigned",teacher_code:x.staff_number||(x.staff_id?("T"+String([...new Set(allocations.map(z=>z.staff_id).filter(Boolean))].indexOf(x.staff_id)+1).padStart(2,"0")):""),lesson_session_id:x.lesson_session_id,lesson_length:x.lesson_length||1,lesson_part:x.lesson_part||1,weekday:x.weekday,start_time:x.start_time,end_time:x.end_time,room:x.room||""}));
   const statements=[];
   if(generationScope==="school"){
