@@ -182,7 +182,7 @@ footer{background:#061c46;color:#d9e5fa;padding:24px 0;font-size:12px}.foot{disp
 <div><label for="requestCurriculum">Curriculum *</label><select id="requestCurriculum" name="curriculum" required><option value="">Select curriculum</option><option>Kenyan CBE</option><option>Kenyan 8-4-4</option><option>Both</option><option>International / Cambridge</option></select></div>
 <div><label for="requestLevels">School levels *</label><input id="requestLevels" name="school_levels" required maxlength="240" placeholder="e.g. PP1, PP2, Primary, Junior School"></div>
 <div class="full"><label for="registrationPlan">Subscription plan *</label><select id="registrationPlan" name="plan_id" required><option value="">Loading available plans…</option></select></div>
-<div class="full"><div id="registrationQuote" class="notice">Choose a plan to view your fees.</div></div>
+<div class="full"><label>Included system modules and analytics</label><div id="registrationModules" class="notice">Select a plan to view included modules.</div></div><div class="full"><div id="registrationQuote" class="notice">Choose a plan to view your fees.</div></div>
 <div class="full"><label for="registrationMessage">Additional requirements (optional)</label><textarea id="registrationMessage" name="message" maxlength="2000" placeholder="Tell us about optional modules, onboarding needs or analytics requirements."></textarea></div>
 <div class="full"><label style="display:flex;gap:10px;align-items:flex-start"><input id="registrationTerms" type="checkbox" style="width:auto;margin-top:4px" required><span>I have reviewed the displayed subscription and onboarding fees and agree to the registration terms. I understand that submitting this form does not activate access; the account remains pending until Navstar Super Admin approval and activation.</span></label></div>
 <div class="full" style="position:absolute;left:-10000px" aria-hidden="true"><label>Website</label><input name="website" tabindex="-1" autocomplete="off"></div>
@@ -215,12 +215,13 @@ async function loadRegistrationPlans(){
  try{
   const r=await fetch('/api/school-registration',{method:'GET',cache:'no-store'}),d=await r.json();
   if(!r.ok||!d.ok)throw new Error(d.error||'Subscription plans are unavailable.');
-  planSelect.innerHTML='<option value="">Choose a subscription plan</option>'+(d.plans||[]).map(p=>'<option value="'+p.id+'" data-amount="'+p.rate_kes+'" data-setup="'+p.onboarding_fee_kes+'" data-model="'+p.billing_model+'">'+p.name+' — KES '+Number(p.rate_kes).toLocaleString()+' / '+(p.billing_model==='flat_school_term'?'term':'academic year')+'</option>').join('');
+  planSelect.innerHTML='<option value="">Choose a subscription plan</option>'+(d.plans||[]).map(p=>'<option value="'+p.id+'" data-amount="'+p.rate_kes+'" data-setup="'+p.onboarding_fee_kes+'" data-model="'+p.billing_model+'" data-modules="'+encodeURIComponent(p.capabilities_json||"[]")+'">'+p.name+' — KES '+Number(p.rate_kes).toLocaleString()+' / '+(p.billing_model==='flat_school_term'?'term':'academic year')+'</option>').join('');
   planSelect.dispatchEvent(new Event('change'));
  }catch(e){planSelect.innerHTML='<option value="">Plans could not be loaded. Please contact Navstar.</option>';document.getElementById('registrationStatus').textContent=e.message;}
 }
 function updateRegistrationQuote(){
  const select=document.getElementById('registrationPlan'),option=select?.selectedOptions?.[0],quote=document.getElementById('registrationQuote');
+ const moduleHost=document.getElementById('registrationModules');if(moduleHost){let modules=[];try{modules=JSON.parse(decodeURIComponent(option?.dataset.modules||"[]"))}catch{};moduleHost.innerHTML=modules.length?'<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">'+modules.map((m,i)=>'<label style="display:flex;gap:8px;align-items:flex-start;font-weight:600"><input type="checkbox" name="modules" value="'+String(m).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))+'" checked style="width:auto;margin-top:4px"> '+String(m).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))+'</label>').join('')+'</div>':'No optional modules are configured for this plan.';}
  if(!option||!option.value){if(quote)quote.textContent='Choose a plan to view your fees.';return}
  const base=Number(option.dataset.amount||0),setup=Number(option.dataset.setup||0),unit=option.dataset.model==='flat_school_term'?'per term':'per academic year';
  quote.textContent='Subscription: KES '+base.toLocaleString()+' '+unit+' · One-time onboarding: KES '+setup.toLocaleString()+' · Amount due at registration: KES '+(base+setup).toLocaleString()+'.';
@@ -230,7 +231,7 @@ loadRegistrationPlans();
 document.getElementById('schoolRegistrationForm')?.addEventListener('submit',async event=>{
  event.preventDefault();const form=event.currentTarget,button=document.getElementById('requestSubmit'),status=document.getElementById('requestStatus');
  if(!form.reportValidity())return;
- const payload=Object.fromEntries(new FormData(form).entries());
+ const formData=new FormData(form),payload=Object.fromEntries(formData.entries());payload.modules=formData.getAll('modules');
  if(!document.getElementById('registrationTerms').checked){status.textContent='Please accept the registration terms before submitting.';return}
  payload.terms_accepted=true;
  button.disabled=true;button.textContent='Submitting registration…';status.textContent='Submitting school registration securely…';status.style.color='#075be8';
