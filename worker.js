@@ -351,6 +351,7 @@ export default {
         if (data.ok && data.setupRequired) return Response.redirect(new URL("/setup-admin", url), 302);
       } catch {}
     }
+    if (route === "/") return Response.redirect(new URL("/login", url), 302);
     const publicPages = ["/login", "/setup-admin", "/setup-database", "/school-portal", "/super-admin"];
     // The public marketing homepage must be accessible without authentication.
     const isPublicHome = route === "/" || route === "/index.html";
