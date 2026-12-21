@@ -193,7 +193,7 @@ export async function onRequestPost({request,env}){
     const dailySlots=slotCache.get(scheduleProfileFor(bundle.members[0].allocation));let candidates=[];
     for(const slot of dailySlots){
      let candidate=[slot];
-     if(bundle.length===2){const next=dailySlots.find(x=>x.weekday===slot.weekday&&x.period===slot.period+1&&x.start===slot.end);if(!next)continue;candidate=[slot,next];}
+     if(bundle.length===2){const next=dailySlots.find(x=>x.weekday===slot.weekday&&x.period===slot.period+1);if(!next)continue;candidate=[slot,next];}
      const distinctTeachers=bundle.members.every((member,index)=>!member.allocation.staff_id||bundle.members.slice(0,index).every(other=>String(other.allocation.staff_id||"")!==String(member.allocation.staff_id)));
      if(distinctTeachers&&candidate.every(x=>bundle.members.every(member=>canUse(member.allocation,x))))candidates.push(candidate);
     }
