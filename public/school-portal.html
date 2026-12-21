@@ -1056,50 +1056,53 @@ async function loadTimetableArchive(){
  const host=$("timetableArchive");if(!host)return;
  host.innerHTML='<div class="empty">Loading saved timetables…</div>';
  try{
-  const d=await api("/api/timetable-runs?schoolId="+encodeURIComponent(schoolId));
-  const runs=d.records||[];
-  if(!runs.length){host.innerHTML='<div class="empty">No generated timetables have been saved yet. Generate one above and it will appear here.</div>';return}
+  const d=await api("/api/timetable-runs?schoolId="+encodeURIComponent(schoolId)),runs=d.records||[];
   const escAttr=v=>esc(String(v??""));
-  host.innerHTML=runs.map(run=>{
-   const entries=run.entries||[],classes=[...new Map(entries.map(x=>[x.grade_level_id||x.grade_name,{id:x.grade_level_id||x.grade_name,name:x.grade_name||"Class"}])).values()],teachers=[...new Map(entries.map(x=>[x.staff_id||x.teacher,{id:x.staff_id||x.teacher,name:x.teacher||"Teacher"}])).values()];
-   return '<div class="panel" style="margin:10px 0"><div class="panelbody"><b>'+esc(new Date(run.created_at).toLocaleString())+'</b><div class="muted">'+entries.length+' lesson periods · '+classes.length+' classes · '+new Set(entries.map(x=>x.stream_id||"")).size+' streams · '+teachers.length+' teachers</div><div class="grid" style="margin-top:10px"><div class="field"><label>PDF view</label><select data-run-view="'+escAttr(run.id)+'"><option value="school">Whole school</option><option value="class">Specific class / stream</option><option value="teacher">Specific teacher</option></select></div><div class="field"><label>Class</label><select data-run-class="'+escAttr(run.id)+'"><option value="">Choose class</option>'+classes.map(x=>'<option value="'+escAttr(x.id)+'">'+esc(x.name)+'</option>').join("")+'</select></div><div class="field"><label>Stream</label><select data-run-stream="'+escAttr(run.id)+'" disabled><option value="">All streams in selected class</option></select></div><div class="field"><label>Teacher</label><select data-run-teacher="'+escAttr(run.id)+'" disabled><option value="">Choose teacher</option>'+teachers.map(x=>'<option value="'+escAttr(x.id)+'">'+esc(x.name)+'</option>').join("")+'</select></div></div><button class="btn" type="button" data-open-timetable-pdf="'+escAttr(run.id)+'">Open / download PDF</button><span class="muted" data-run-filter-summary="'+escAttr(run.id)+'">Whole-school timetable</span></div></div>';
-  }).join("");
-  runs.forEach(run=>{
-   const view=host.querySelector('[data-run-view="'+run.id+'"]'),grade=host.querySelector('[data-run-class="'+run.id+'"]'),stream=host.querySelector('[data-run-stream="'+run.id+'"]'),teacher=host.querySelector('[data-run-teacher="'+run.id+'"]'),summary=host.querySelector('[data-run-filter-summary="'+run.id+'"]');
-   const classRows=[...new Map((run.entries||[]).map(x=>[x.grade_level_id||x.grade_name,{id:x.grade_level_id||x.grade_name,name:x.grade_name||"Class"}])).values()];
-   const refresh=()=>{
-    const mode=view.value,selectedClass=grade.value;
-    grade.disabled=mode!=="class";stream.disabled=mode!=="class"||!selectedClass;teacher.disabled=mode!=="teacher";
-    const streamRows=[...new Map((run.entries||[]).filter(x=>(x.grade_level_id||x.grade_name)===selectedClass).map(x=>[x.stream_id||"",{id:x.stream_id||"",name:x.stream_name||"All streams"}])).values()];
-    const prior=stream.value;stream.innerHTML='<option value="">All streams in selected class</option>'+streamRows.filter(x=>x.id).map(x=>'<option value="'+escAttr(x.id)+'">'+esc(x.name)+'</option>').join("");if(streamRows.some(x=>x.id===prior))stream.value=prior;
-    if(mode==="school")summary.textContent="Whole-school timetable";
-    else if(mode==="class")summary.textContent=selectedClass?(classRows.find(x=>String(x.id)===String(selectedClass))?.name||"Selected class")+" · "+(stream.value?(streamRows.find(x=>String(x.id)===String(stream.value))?.name||"Selected stream"):"All streams"):"Choose a class to filter the PDF";
-    else summary.textContent=teacher.value?(teacher.options[teacher.selectedIndex]?.text||"Selected teacher"):"Choose a teacher to filter the PDF";
-   };
-   view.addEventListener("change",refresh);grade.addEventListener("change",refresh);stream.addEventListener("change",refresh);teacher.addEventListener("change",refresh);refresh();
-  });
-  host.querySelectorAll("[data-open-timetable-pdf]").forEach(btn=>btn.addEventListener("click",async()=>{
-   const run=runs.find(x=>x.id===btn.dataset.openTimetablePdf);if(!run)return;
-   const view=host.querySelector('[data-run-view="'+run.id+'"]').value,gradeId=host.querySelector('[data-run-class="'+run.id+'"]').value,streamId=host.querySelector('[data-run-stream="'+run.id+'"]').value,teacherId=host.querySelector('[data-run-teacher="'+run.id+'"]').value;
-   let rows=run.entries||[];
-   if(view==="class"){if(!gradeId){message("autoTimetableNotice","Choose the class whose timetable you want to download.",true);return}rows=rows.filter(x=>String(x.grade_level_id||x.grade_name)===String(gradeId));if(streamId)rows=rows.filter(x=>String(x.stream_id||"")===String(streamId))}
-   if(view==="teacher"){if(!teacherId){message("autoTimetableNotice","Choose the teacher whose timetable you want to download.",true);return}rows=rows.filter(x=>String(x.staff_id||x.teacher)===String(teacherId))}
-   if(!rows.length){message("autoTimetableNotice","There are no timetable entries in that selection.",true);return}
-   const days=["","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"],cfg=run.config||{},groups=new Map();
-   rows.forEach(x=>{const key=JSON.stringify([x.grade_level_id||x.grade_name,x.stream_id||"",x.schedule_profile||"default"]);if(!groups.has(key))groups.set(key,{grade:x.grade_name||"Class",stream:x.stream_name||"All streams",profile:x.schedule_profile||"default",items:[]});groups.get(key).items.push(x)});
-   const generated=new Date(run.created_at).toLocaleString(),schoolName=$("schoolName")?.textContent||"School";
-   for(const group of groups.values()){
-    const items=group.items,profileSchedule=(cfg.stage_schedules||{})[group.profile]||{},breaks=Array.isArray(profileSchedule.breaks)?profileSchedule.breaks:(Array.isArray(cfg.breaks)?cfg.breaks:[]);
-    const periods=[...new Map(items.map(x=>{const periodNo=Number(x.period)||null;return[periodNo?"P"+periodNo:x.start_time+"|"+x.end_time,{period:periodNo,start:x.start_time,end:x.end_time}]})).values()].sort((a,b)=>(a.period||999)-(b.period||999)||a.start.localeCompare(b.start));
-    const breakMap=new Map(breaks.map(x=>[Number(x.after_period),x])),cols=[{period:0,label:"Day"}];
-    periods.forEach((p,i)=>{const n=p.period||i+1;cols.push({period:n,label:n+" · "+p.start+"–"+p.end});if(breakMap.has(n))cols.push({period:"b"+n,label:(breakMap.get(n).label||"Break")})});
-    const matrix=[cols.map(c=>c.label)];
-    for(let day=1;day<=7;day++){if(!items.some(x=>Number(x.weekday)===day))continue;const line=[days[day]];periods.forEach((p,i)=>{const x=items.find(v=>Number(v.weekday)===day&&v.start_time===p.start&&v.end_time===p.end);line.push(x?(x.learning_area||"—")+"\n"+(x.teacher_code||"Teacher"):"");const br=breakMap.get(p.period||i+1);if(br)line.push((br.label||"Break")+"\n"+Number(br.duration_minutes||0)+" min")});matrix.push(line)}
-    const title=group.grade+" · "+group.stream;
-    await window.NavstarPDF.downloadLandscape({title,subtitle:"Weekly timetable",schoolName,generatedAt:generated,compactTimetable:true,footerNote:"Navstar Systems · Generated "+generated,sections:[{heading:"Weekly lesson schedule",header:true,rows:matrix}]});
-   }
+  const latest=new Map();
+  runs.forEach(run=>(run.entries||[]).forEach(entry=>{
+   const key=[run.academic_year_id||"",run.term_id||"",entry.grade_level_id||entry.grade_name||"",entry.stream_id||"",entry.weekday||"",entry.period||entry.start_time||""].join("|");
+   const candidate={...entry,_run_id:run.id,_created_at:run.created_at,_config:run.config||{},_year:run.academic_year_id||"",_term:run.term_id||""};
+   const old=latest.get(key);if(!old||String(candidate._created_at)>=String(old._created_at))latest.set(key,candidate);
   }));
- }catch(e){host.innerHTML='<div class="empty">'+esc(e.message)+'</div>'}
+  const entries=[...latest.values()];
+  if(!entries.length){host.innerHTML='<div class="empty">No saved timetables are available yet. Generate a timetable and it will appear here.</div>';return}
+  const classes=[...new Map(entries.map(x=>[String(x.grade_level_id||x.grade_name),{id:x.grade_level_id||x.grade_name,name:x.grade_name||"Class"}])).values()].sort((a,b)=>a.name.localeCompare(b.name));
+  const teachers=[...new Map(entries.map(x=>[String(x.staff_id||x.teacher),{id:x.staff_id||x.teacher,name:x.teacher||"Teacher"}])).values()].sort((a,b)=>a.name.localeCompare(b.name));
+  const streamsFor=gradeId=>[...new Map(entries.filter(x=>String(x.grade_level_id||x.grade_name)===String(gradeId)).map(x=>[String(x.stream_id||""),{id:x.stream_id||"",name:x.stream_name||"All streams"}])).values()].filter(x=>x.id).sort((a,b)=>a.name.localeCompare(b.name));
+  host.innerHTML='<div class="panel" style="margin:0"><div class="panelbody"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap"><div><b>Available timetable archive</b><div class="muted">'+classes.length+' classes · '+new Set(entries.filter(x=>x.stream_id).map(x=>x.grade_level_id+"|"+x.stream_id)).size+' class streams · '+teachers.length+' teachers · '+entries.length+' latest lesson slots</div></div><span class="pill">Consolidated · no repeated run cards</span></div><div class="grid" style="margin-top:14px"><div class="field"><label>Show timetable for</label><select id="timetableArchiveView"><option value="school">All classes and streams</option><option value="class">Specific class / stream</option><option value="teacher">Specific teacher</option></select></div><div class="field"><label>Class</label><select id="timetableArchiveClass" disabled><option value="">Choose class</option>'+classes.map(x=>'<option value="'+escAttr(x.id)+'">'+esc(x.name)+'</option>').join("")+'</select></div><div class="field"><label>Stream</label><select id="timetableArchiveStream" disabled><option value="">All streams in selected class</option></select></div><div class="field"><label>Teacher</label><select id="timetableArchiveTeacher" disabled><option value="">Choose teacher</option>'+teachers.map(x=>'<option value="'+escAttr(x.id)+'">'+esc(x.name)+'</option>').join("")+'</select></div></div><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px"><button class="btn" type="button" id="openTimetableArchivePdf">Open / download selected timetable PDF(s)</button><span class="muted" id="timetableArchiveSummary">All available class and stream timetables will be generated separately.</span></div><div class="muted" style="margin-top:10px">The archive keeps the latest timetable for each class, stream, day and period. Repeated refreshes do not add duplicate listings.</div></div></div>';
+  const view=host.querySelector("#timetableArchiveView"),grade=host.querySelector("#timetableArchiveClass"),stream=host.querySelector("#timetableArchiveStream"),teacher=host.querySelector("#timetableArchiveTeacher"),summary=host.querySelector("#timetableArchiveSummary"),open=host.querySelector("#openTimetableArchivePdf");
+  const refresh=()=>{
+   const mode=view.value,gradeId=grade.value;grade.disabled=mode!=="class";teacher.disabled=mode!=="teacher";stream.disabled=mode!=="class"||!gradeId;
+   const options=streamsFor(gradeId),prior=stream.value;stream.innerHTML='<option value="">All streams in selected class</option>'+options.map(x=>'<option value="'+escAttr(x.id)+'">'+esc(x.name)+'</option>').join("");if(options.some(x=>String(x.id)===String(prior)))stream.value=prior;
+   if(mode==="school")summary.textContent="All available class and stream timetables will be generated separately.";
+   else if(mode==="class")summary.textContent=gradeId?(classes.find(x=>String(x.id)===String(gradeId))?.name||"Selected class")+" · "+(stream.value?(options.find(x=>String(x.id)===String(stream.value))?.name||"Selected stream"):"All streams"):"Choose a class.";
+   else summary.textContent=teacher.value?(teacher.options[teacher.selectedIndex]?.text||"Selected teacher"):"Choose a teacher.";
+  };
+  view.addEventListener("change",refresh);grade.addEventListener("change",refresh);stream.addEventListener("change",refresh);teacher.addEventListener("change",refresh);refresh();
+  open.addEventListener("click",async()=>{
+   let selected=entries.slice();
+   if(view.value==="class"){if(!grade.value){message("autoTimetableNotice","Choose a class first.",true);return}selected=selected.filter(x=>String(x.grade_level_id||x.grade_name)===String(grade.value));if(stream.value)selected=selected.filter(x=>String(x.stream_id||"")===String(stream.value))}
+   if(view.value==="teacher"){if(!teacher.value){message("autoTimetableNotice","Choose a teacher first.",true);return}selected=selected.filter(x=>String(x.staff_id||x.teacher)===String(teacher.value))}
+   if(!selected.length){message("autoTimetableNotice","No saved timetable entries match that selection.",true);return}
+   const groups=new Map();selected.forEach(x=>{const key=[x._year,x._term,x.grade_level_id||x.grade_name,x.stream_id||"",x.schedule_profile||"default"].join("|");if(!groups.has(key))groups.set(key,{grade:x.grade_name||"Class",stream:x.stream_name||"All streams",profile:x.schedule_profile||"default",items:[],config:x._config,created:x._created_at});const g=groups.get(key);g.items.push(x);if(String(x._created_at)>String(g.created)){g.created=x._created_at;g.config=x._config}});
+   const weekdayNames={1:"Monday",2:"Tuesday",3:"Wednesday",4:"Thursday",5:"Friday",6:"Saturday",7:"Sunday"};
+   const toMinutes=value=>{const [h,m]=String(value||"08:00").split(":").map(Number);return h*60+m};
+   const fmt=value=>String(Math.floor(value/60)%24).padStart(2,"0")+":"+String(value%60).padStart(2,"0");
+   open.disabled=true;const oldLabel=open.textContent;open.textContent="Preparing PDFs…";
+   try{
+    for(const group of groups.values()){
+     const schedule=(group.config?.stage_schedules||{})[group.profile]||{},count=Math.max(2,Math.min(20,Number(schedule.lessons_per_day)||Math.max(...group.items.map(x=>Number(x.period)||0),12))),duration=Math.max(25,Number(schedule.period_minutes)||40),breaks=(schedule.breaks||[]).slice().sort((a,b)=>Number(a.after_period)-Number(b.after_period));
+     let cursor=toMinutes(schedule.start_time||"08:00");const periods=[];
+     for(let n=1;n<=count;n++){const start=fmt(cursor),end=fmt(cursor+duration);periods.push({number:n,start,end});cursor+=duration;const br=breaks.find(x=>Number(x.after_period)===n);if(br){br.start=fmt(cursor);br.end=fmt(cursor+Number(br.duration_minutes||0));cursor+=Number(br.duration_minutes||0)}}
+     const days=(schedule.days||[1,2,3,4,5]).map(Number).filter(n=>n>=1&&n<=7).map(n=>({value:n,label:weekdayNames[n]}));
+     const title=group.grade+(group.stream&&group.stream!=="All streams"?" ("+group.stream+")":"");
+     await window.NavstarPDF.downloadTimetable({title,schoolName:$("schoolName")?.textContent||"School",days,periods,breaks,items:group.items,footerNote:"Navstar Systems · Generated "+new Date(group.created).toLocaleString()});
+    }
+    message("autoTimetableNotice",groups.size+" timetable PDF(s) prepared in the selected scope.");
+   }catch(error){message("autoTimetableNotice",error.message||"The timetable PDF could not be prepared.",true)}
+   finally{open.disabled=false;open.textContent=oldLabel}
+  });
+ }catch(e){host.innerHTML='<div class="empty">'+esc(e.message||"Saved timetables could not be loaded.")+'</div>'}
 }
 async function loadTimetable(){
  if(!has("timetable.view"))return;loadTimetableArchive();const host=$("timetableTable");host.innerHTML='<div class="empty">Loading timetable…</div>';
