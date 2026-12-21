@@ -390,3 +390,35 @@ assert.ok(backupWorkflow.includes("Restore backup into an isolated local D1 data
 assert.ok(backupWorkflow.includes('wrangler d1 execute navstar-erp-db --local --persist-to "$RESTORE_STATE" --file "$VERIFY_FILE"'),"Backup workflow must restore into a fresh local D1 database, never production.");
 assert.ok(backupWorkflow.includes("PRAGMA integrity_check"),"Restored backup must pass SQLite integrity_check before registration.");
 console.log("Scoped R2 S3 credentials and verification-before-registration regression checks passed.");
+
+
+// Whole-repository JavaScript syntax audit: every tracked HTML page and JS module.
+function walkFiles(directory) {
+  return fs.readdirSync(directory,{withFileTypes:true}).flatMap(entry=>{
+    if(entry.name===".git"||entry.name==="node_modules")return [];
+    const full=directory+"/"+entry.name;
+    return entry.isDirectory()?walkFiles(full):[full];
+  });
+}
+const repositoryFiles=walkFiles(".");
+const htmlFiles=repositoryFiles.filter(file=>file.endsWith(".html"));
+for(const file of htmlFiles){
+  const html=fs.readFileSync(file,"utf8");
+  const scripts=[...html.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/gi)].map(match=>match[1]).filter(source=>source.trim());
+  scripts.forEach((source,index)=>{
+    const result=spawnSync(process.execPath,["--check","--input-type=commonjs"],{input:source,encoding:"utf8"});
+    if(result.status!==0)throw new Error("Repository-wide inline script syntax error in "+file+" script "+index+":\\n"+result.stderr);
+  });
+}
+const moduleFiles=repositoryFiles.filter(file=>/\\.(?:js|mjs)$/.test(file)&&!file.startsWith("node_modules/"));
+for(const file of moduleFiles){
+  const source=fs.readFileSync(file,"utf8");
+  const result=spawnSync(process.execPath,["--check","--input-type=module"],{input:source,encoding:"utf8"});
+  if(result.status!==0)throw new Error("Repository-wide JavaScript module syntax error in "+file+":\\n"+result.stderr);
+}
+const schoolPortalSource=fs.readFileSync("public/school-portal.html","utf8");
+const staffStateAt=schoolPortalSource.indexOf("let staffRows=[],staffSubjectRows=[],staffAreaCatalogue=[];");
+const schoolBootAt=schoolPortalSource.indexOf("boot();");
+assert.ok(staffStateAt>=0&&schoolBootAt>staffStateAt,"Shared staff state must be initialized before school boot can call staff-dependent workspace code.");
+assert.equal((schoolPortalSource.match(/let staffRows=\[\],staffSubjectRows=\[\],staffAreaCatalogue=\[\];/g)||[]).length,1,"Staff state must have one shared declaration to avoid shadowing and temporal-dead-zone errors.");
+console.log("Repository-wide audit passed: "+htmlFiles.length+" HTML pages, "+moduleFiles.length+" JavaScript modules, all inline scripts, and staff-state initialization order.");
