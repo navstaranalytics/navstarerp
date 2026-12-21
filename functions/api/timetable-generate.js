@@ -131,22 +131,30 @@ export async function onRequestPost({request,env}){
    taskGroups.get(groupKey).push(task);
   }
   for(const groupTasks of taskGroups.values()){
-   const groupPlanned=[];
-   let searchNodes=0;
-   const searchLimit=6000;
-   const candidateSlots=task=>{
-    const {allocation,length}=task,dailySlots=slotCache.get(scheduleProfileFor(allocation)),dailyLoad=dailyLoads.get(task.key);
-    const candidates=[];
+   // Configured elective pairs are scheduled as one simultaneous unit.
+   const bundles=[],consumed=new Set();
+   for(let i=0;i<groupTasks.length;i++){
+    if(consumed.has(i))continue;
+    const task=groupTasks[i],areaId=String(task.allocation.learning_area_id);
+    let partnerIndex=-1;
+    for(let j=i+1;j<groupTasks.length;j++){
+     if(consumed.has(j))continue;
+     const other=groupTasks[j],otherId=String(other.allocation.learning_area_id);
+     if(other.allocation.grade_level_id===task.allocation.grade_level_id&&other.allocation.stream_id===task.allocation.stream_id&&other.sessionIndex===task.sessionIndex&&other.length===task.length&&parallelPairs.has([areaId,otherId].sort().join("|"))){partnerIndex=j;break;}
+    }
+    const members=[task];
+    if(partnerIndex>=0){members.push(groupTasks[partnerIndex]);consumed.add(partnerIndex);}
+    consumed.add(i);bundles.push({members,length:task.length});
+   }
+   const groupPlanned=[];let searchNodes=0;
+   const candidateSlots=bundle=>{
+    const dailySlots=slotCache.get(scheduleProfileFor(bundle.members[0].allocation)),candidates=[];
     for(const slot of dailySlots){
      let candidate=[slot];
-     if(length===2){
-      const next=dailySlots.find(x=>x.weekday===slot.weekday&&x.period===slot.period+1&&x.start===slot.end);
-      if(!next)continue;
-      candidate=[slot,next];
-     }
-     if(candidate.every(x=>canUse(allocation,x)))candidates.push(candidate);
+     if(bundle.length===2){const next=dailySlots.find(x=>x.weekday===slot.weekday&&x.period===slot.period+1&&x.start===slot.end);if(!next)continue;candidate=[slot,next];}
+     if(candidate.every(x=>bundle.members.every(member=>canUse(member.allocation,x))))candidates.push(candidate);
     }
-    return candidates.sort((a,b)=>(dailyLoad.get(a[0].weekday)||0)-(dailyLoad.get(b[0].weekday)||0)||a[0].period-b[0].period);
+    return candidates;
    };
    const placeAll=remaining=>{
     if(!remaining.length)return true;
@@ -155,34 +163,29 @@ export async function onRequestPost({request,env}){
     for(let i=0;i<remaining.length;i++){
      const options=candidateSlots(remaining[i]);
      if(!options.length)return false;
-     if(!selectedOptions||options.length<selectedOptions.length||(options.length===selectedOptions.length&&remaining[i].length>remaining[selectedIndex].length)){
-      selectedIndex=i;selectedOptions=options;
-      if(options.length===1)break;
-     }
+     if(!selectedOptions||options.length<selectedOptions.length||(options.length===selectedOptions.length&&remaining[i].length>remaining[selectedIndex].length)){selectedIndex=i;selectedOptions=options;if(options.length===1)break;}
     }
-    const task=remaining[selectedIndex],nextRemaining=remaining.slice(0,selectedIndex).concat(remaining.slice(selectedIndex+1));
-    const dailyLoad=dailyLoads.get(task.key);
+    const bundle=remaining[selectedIndex],nextRemaining=remaining.slice(0,selectedIndex).concat(remaining.slice(selectedIndex+1));
     for(const slots of selectedOptions){
-     const added=[];
-     for(const slot of slots){
-      const item={...task.allocation,...slot};
-      occupied.push({...item,weekday:item.weekday,start:item.start,end:item.end});
-      groupPlanned.push(item);added.push(item);
+     const added=[],loadSnapshots=[];
+     for(const member of bundle.members){
+      const dailyLoad=dailyLoads.get(member.key),day=slots[0].weekday;
+      loadSnapshots.push({dailyLoad,day,previous:dailyLoad.get(day)||0});dailyLoad.set(day,(dailyLoad.get(day)||0)+bundle.length);
+      for(const slot of slots){const item={...member.allocation,...slot};occupied.push({...item,weekday:item.weekday,start:item.start,end:item.end});groupPlanned.push(item);added.push(item);}
      }
-     const day=slots[0].weekday,previousLoad=dailyLoad.get(day)||0;
-     dailyLoad.set(day,previousLoad+task.length);
      if(placeAll(nextRemaining))return true;
-     dailyLoad.set(day,previousLoad);
-     groupPlanned.splice(groupPlanned.length-added.length,added.length);
-     occupied.splice(occupied.length-added.length,added.length);
+     for(const snapshot of loadSnapshots)snapshot.dailyLoad.set(snapshot.day,snapshot.previous);
+     groupPlanned.splice(groupPlanned.length-added.length,added.length);occupied.splice(occupied.length-added.length,added.length);
      if(searchNodes>searchLimit)break;
     }
     return false;
    };
-   if(placeAll(groupTasks))planned.push(...groupPlanned);
+   if(placeAll(bundles))planned.push(...groupPlanned);
    else{
-    const unresolved=groupTasks.filter(task=>!groupPlanned.some(item=>item.learning_area_id===task.allocation.learning_area_id&&item.grade_level_id===task.allocation.grade_level_id&&item.stream_id===task.allocation.stream_id&&item.period));
-    for(const task of unresolved)unplaced.push({grade:task.allocation.grade_name,stream:task.allocation.stream_name||"All streams",learningArea:task.allocation.area_name,session:task.sessionIndex+1,lessonPeriods:task.length,requiredWeeklyLessons:task.weekly});
+    for(const task of groupTasks){
+     const covered=groupPlanned.some(item=>item.learning_area_id===task.allocation.learning_area_id&&item.grade_level_id===task.allocation.grade_level_id&&item.stream_id===task.allocation.stream_id&&item.period);
+     if(!covered)unplaced.push({grade:task.allocation.grade_name,stream:task.allocation.stream_name||"All streams",learningArea:task.allocation.area_name,session:task.sessionIndex+1,lessonPeriods:task.length,requiredWeeklyLessons:task.weekly});
+    }
    }
   }
   if(unplaced.length)return json({ok:false,generated:0,required:allocations.reduce((sum,x)=>sum+Math.max(1,Math.min(14,Math.floor(Number(x.weekly_lessons)||3))),0),unplaced:unplaced.length,details:unplaced.slice(0,30),error:"The timetable could not fit every curriculum lesson into the available class periods. No timetable entries were saved. Review the stage schedules, weekly lesson counts and double-lesson requirements, or add teaching days/periods."},409);
