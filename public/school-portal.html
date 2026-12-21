@@ -1694,10 +1694,10 @@ async function loadTeacherWorkloads(){
  host.innerHTML='<div class="empty">Loading teacher workloads…</div>';classHost.innerHTML='<div class="empty">Loading class workloads…</div>';if(summary)summary.textContent="Calculating school workload totals…";
  try{
   const [alloc,staff,years,terms,grades,streams,areas,classes]=await Promise.all(["teacher-allocations","staff","years","terms","grades","streams","learning-areas","classes"].map(n=>api("/api/data/"+n+"?schoolId="+encodeURIComponent(schoolId))));
-  const staffRows=staff.records||[],yearRows=years.records||[],termRows=terms.records||[],gradeRows=(grades.records||[]).filter(schoolGradeEnabledForSchool),streamRows=streams.records||[],areaRows=(areas.records||[]).filter(a=>Number(a.is_active)!==0),classRecords=(classes.records||[]).filter(c=>c.status==="active"&&gradeRows.some(g=>g.id===c.grade_level_id)),allAllocations=alloc.records||[];
+  const workloadStaffRows=staff.records||[],yearRows=years.records||[],termRows=terms.records||[],gradeRows=(grades.records||[]).filter(schoolGradeEnabledForSchool),streamRows=streams.records||[],areaRows=(areas.records||[]).filter(a=>Number(a.is_active)!==0),classRecords=(classes.records||[]).filter(c=>c.status==="active"&&gradeRows.some(g=>g.id===c.grade_level_id)),allAllocations=alloc.records||[];
   const norm=v=>String(v||"").toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g," ").trim();
   const areaPaths=a=>{let v=a.pathway;if(typeof v==="string"&&v.trim().startsWith("[")){try{v=JSON.parse(v)}catch{}}return (Array.isArray(v)?v:(v?[v]:[])).map(norm).filter(Boolean)};
-  const weekly=a=>Math.max(0,Number(a.weekly_lessons)||0),classRows=[],teacherMap=new Map(),activeTeachers=staffRows.filter(t=>Number(t.is_teacher)===1&&t.employment_status==="active");
+  const weekly=a=>Math.max(0,Number(a.weekly_lessons)||0),classRows=[],teacherMap=new Map(),activeTeachers=workloadStaffRows.filter(t=>Number(t.is_teacher)===1&&t.employment_status==="active");
   for(const t of activeTeachers)teacherMap.set(t.id,{teacher:t,lessons:0,assignments:[]});
   const resolve=(c,area,termId)=>{
    const paths=areaPaths(area);
@@ -1717,7 +1717,7 @@ async function loadTeacherWorkloads(){
     for(const term of termsToCheck){
      const matches=resolve(c,area,term?.id||null),termName=term?.name||"All terms",count=weekly(area);
      if(matches.length>1){outcomes.push(termName+": Allocation conflict");continue}
-     const match=matches[0]||null,teacher=match?staffRows.find(t=>t.id===match.staff_id):null,teacherName=teacher?.full_name||teacher?.staff_number||"Unassigned";
+     const match=matches[0]||null,teacher=match?workloadStaffRows.find(t=>t.id===match.staff_id):null,teacherName=teacher?.full_name||teacher?.staff_number||"Unassigned";
      outcomes.push(termName+": "+teacherName);
      if(match&&teacherMap.has(match.staff_id)){
       const target=teacherMap.get(match.staff_id),dedupe=[c.academic_year_id,c.grade_level_id,c.stream_id,area.id,term?.id||"all"].join("|");
