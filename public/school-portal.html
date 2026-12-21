@@ -1175,6 +1175,7 @@ async function printReportCard(id,sharedDoc=null,deferSave=false){
   doc.autoTable({startY:y,head:[overall[0]],body:[overall[1]],theme:"grid",margin:{left:m,right:m,bottom:7},styles:{fontSize:6,cellPadding:1.1,lineColor:[215,223,234],lineWidth:.12},headStyles:{fillColor:accent,textColor:[255,255,255]}});
   y=doc.lastAutoTable.finalY+4;
   // Learner progress chart: weighted term averages use only recorded marks; missing terms remain X.
+  if(y+82>H-14){doc.addPage();y=18}
   const chartH=38,chartTop=y,chartW=W-2*m;
   doc.setDrawColor(215,223,234);doc.roundedRect(m,chartTop,chartW,chartH,1,1,"S");
   doc.setFont("helvetica","bold");doc.setFontSize(6.2);doc.setTextColor(...accent);doc.text("TERM PERFORMANCE PROGRESS",m+3,chartTop+5);
@@ -1188,8 +1189,7 @@ async function printReportCard(id,sharedDoc=null,deferSave=false){
   const commentCols=[["Class teacher",comments.classTeacher||"—"],["Director of Studies",comments.dos||"—"],["Headteacher / Principal",comments.principal||"—"]],cw=(W-2*m)/3;
   commentCols.forEach(([label,value],i)=>{const x=m+i*cw;doc.setDrawColor(215,223,234);doc.roundedRect(x,y,cw-2,12,1,1,"S");doc.setFont("helvetica","bold");doc.setFontSize(5.5);doc.setTextColor(...accent);doc.text(label,x+2,y+3.5);doc.setFont("helvetica","normal");doc.setFontSize(5);doc.setTextColor(35,48,68);doc.text(doc.splitTextToSize(String(value),cw-7).slice(0,2),x+2,y+7)});
   y+=16;doc.setFont("helvetica","normal");doc.setFontSize(5.5);doc.setTextColor(55,67,83);doc.text("Class / Grade teacher: ____________________",m,y);doc.text("Director of Studies: ____________________",W/2-28,y);doc.text("Headteacher / Principal: ____________________",W-m,y,{align:"right"});
-  doc.setFontSize(5);doc.setTextColor(115,125,140);doc.text(prefs.footer_note||"Official learner progress report",m,H-4);doc.text("Generated: "+new Date().toLocaleDateString(),W-m,H-4,{align:"right"});
-  if(doc.internal.getNumberOfPages()!==reportPage||y>H-10)throw new Error("This report card has more learning areas or long comments than can fit on one A4 portrait page. Shorten comments or hide teacher initials in output preferences.");
+  const lastReportPage=doc.internal.getNumberOfPages();for(let page=reportPage;page<=lastReportPage;page++){doc.setPage(page);doc.setFont("helvetica","normal");doc.setFontSize(5);doc.setTextColor(115,125,140);doc.text(prefs.footer_note||"Official learner progress report",m,H-4);doc.text("Generated: "+new Date().toLocaleDateString(),W-m,H-4,{align:"right"})}doc.setPage(lastReportPage);
   if(!sharedDoc&&!deferSave){doc.save(filename);message("reportCardGenerateNotice","Portrait report card PDF downloaded successfully.");}
   return doc;
  }catch(e){if(sharedDoc||deferSave)throw e;message("reportCardGenerateNotice",e.message||"Report card PDF generation failed.",true);return null}
