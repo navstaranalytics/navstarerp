@@ -1,5 +1,5 @@
 const REQUIRED_TABLES=[
-  "users","schools","school_memberships","roles","permissions","role_permissions",
+  "users","schools","school_registration_requests","school_memberships","roles","permissions","role_permissions",
   "subscription_plans","school_subscriptions","invoices","payments",
   "academic_years","terms","grade_levels","streams","classes","learners","learner_enrollments",
   "learning_areas","learner_learning_areas","guardians","learner_guardians",
