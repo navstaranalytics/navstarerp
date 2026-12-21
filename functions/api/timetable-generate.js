@@ -13,7 +13,7 @@ async function ensure(db){
 export async function onRequestPost({request,env}){
  if(!env.DB)return json({ok:false,error:"Database unavailable."},503);
  const actor=await getAuthenticatedSession(request,env);if(!actor)return json({ok:false,error:"Sign in to continue."},401);
- if(!actor.is_super_admin&&!actor.permissions.includes("academics.manage"))return json({ok:false,error:"Your role cannot generate the timetable."},403);
+ if(!actor.is_super_admin&&!actor.permissions.includes("academics.manage")&&!actor.permissions.includes("timetable.manage"))return json({ok:false,error:"Your role cannot generate the timetable."},403);
  let b;try{b=await request.json()}catch{return json({ok:false,error:"Invalid timetable generation settings."},400)}
  const schoolId=actor.is_super_admin?String(b.schoolId||""):actor.school_id;
  const yearId=String(b.academic_year_id||""),termId=String(b.term_id||"")||null;
