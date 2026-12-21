@@ -56,7 +56,7 @@ export async function onRequestPost({request,env}){
    if(existing)updates.push(env.DB.prepare("UPDATE report_cards SET report_data_json=?,status='generated',published_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND school_id=?").bind(JSON.stringify(data),reportCardId,schoolId));
    else updates.push(env.DB.prepare("INSERT INTO report_cards(id,school_id,learner_id,academic_year_id,term_id,report_data_json,status,created_by) VALUES(?,?,?,?,?,?,'generated',?)").bind(reportCardId,schoolId,learner.id,yearId,termId,JSON.stringify(data),actor.id));
   }
-  if(updates.length)await env.DB.batch(updates);
+  for(let offset=0;offset<updates.length;offset+=100)await env.DB.batch(updates.slice(offset,offset+100));
   const refreshed=cohort.length-preservedPublished;
   return json({ok:true,generated:cohort.length,refreshed,preserved_published:preservedPublished,withMarks:cohort.filter(x=>(byLearner.get(x.id)||[]).length>0).length,report_card_ids:generatedReportCardIds,message:"Prepared "+cohort.length+" report cards using the latest saved class data. "+preservedPublished+" already-published report(s) were protected and left unchanged."},201);
  }catch(e){console.error("Report card generation",e);return json({ok:false,error:"Report cards could not be generated. Check that the grading and assessment tables are installed."},500)}
