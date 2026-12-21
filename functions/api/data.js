@@ -1004,64 +1004,22 @@ export async function onRequestDelete({request,env}){
     if(name==="grades"){
       const grade=await env.DB.prepare("SELECT id,stage_name,stage_code,curriculum FROM grade_levels WHERE id=? AND school_id=?").bind(recordId,schoolId).first();
       if(!grade)return json({ok:false,error:"Class not found in this school."},404);
-      const targetGradeId=new URL(request.url).searchParams.get("transferTo")||"";
-      if(targetGradeId){
-        if(targetGradeId===recordId)return json({ok:false,error:"Choose a different destination class."},400);
-        const target=await env.DB.prepare("SELECT id,curriculum FROM grade_levels WHERE id=? AND school_id=? AND is_active=1").bind(targetGradeId,schoolId).first();
-        if(!target||target.curriculum!==grade.curriculum)return json({ok:false,error:"Choose an active destination class in the same curriculum."},400);
-        const linked=await env.DB.prepare("SELECT id,learner_id,academic_year_id FROM learner_enrollments WHERE school_id=? AND grade_level_id=? AND status='active'").bind(schoolId,recordId).all();
-        for(const enrol of linked.results||[]){
-          const exists=await env.DB.prepare("SELECT id FROM learner_enrollments WHERE school_id=? AND learner_id=? AND academic_year_id=? AND grade_level_id=? AND status='active'").bind(schoolId,enrol.learner_id,enrol.academic_year_id,targetGradeId).first();
-          if(exists)await env.DB.prepare("UPDATE learner_enrollments SET status='transferred' WHERE id=? AND school_id=?").bind(enrol.id,schoolId).run();
-          else await env.DB.prepare("UPDATE learner_enrollments SET grade_level_id=?,stream_id=NULL WHERE id=? AND school_id=?").bind(targetGradeId,enrol.id,schoolId).run();
-        }
-      }
-      const attendanceCount=Number((await env.DB.prepare("SELECT COUNT(*) AS total FROM attendance_sessions WHERE school_id=? AND grade_level_id=?").bind(schoolId,recordId).first())?.total||0);
-      if(attendanceCount>0){
-        await env.DB.prepare("UPDATE attendance_sessions SET status='archived' WHERE school_id=? AND grade_level_id=?").bind(schoolId,recordId).run();
-        await env.DB.prepare("UPDATE grade_levels SET is_active=0,is_archived=1 WHERE id=? AND school_id=?").bind(recordId,schoolId).run();
-        await audit(env.DB,a.user,schoolId,"record.archived","grades",recordId);
-        return json({ok:true,message:"Class archived and removed from active choices. "+attendanceCount+" attendance session(s) were archived with their attendance records preserved. You can create a replacement class with the same name."});
-      }
-      const tableRows=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
-      const tableNames=new Set((tableRows.results||[]).map(x=>x.name));
-      const protectedRefs=[];
-      const candidates=["classes","learner_enrollments","assessments","timetable_entries","attendance_sessions","teacher_allocations","competency_frameworks","competency_assessments","grade_boundaries","class_attendance"];
-      for(const table of candidates){
-        if(!tableNames.has(table))continue;
-        const columns=await env.DB.prepare("PRAGMA table_info("+table+")").all();
-        const names=new Set((columns.results||[]).map(x=>x.name));
-        if(!names.has("grade_level_id"))continue;
-        const hasSchool=names.has("school_id");
-        const count=await env.DB.prepare("SELECT COUNT(*) AS total FROM "+table+" WHERE grade_level_id=?"+(hasSchool?" AND school_id=?":"")).bind(...(hasSchool?[recordId,schoolId]:[recordId])).first();
-        if(Number(count?.total||0)>0&&!(table==="learner_enrollments"&&targetGradeId))protectedRefs.push(table.replace(/_/g," ")+": "+count.total);
-      }
-      if(protectedRefs.length)return json({ok:false,error:"This class is still linked to non-enrolment records ("+protectedRefs.join("; ")+"). Those records must be reassigned or archived before deleting the class."},409);
-      const remaining=await env.DB.prepare("SELECT COUNT(*) AS total FROM learner_enrollments WHERE school_id=? AND grade_level_id=?").bind(schoolId,recordId).first();
-      if(Number(remaining?.total||0)>0){
-        await env.DB.prepare("UPDATE grade_levels SET is_active=0,is_archived=1 WHERE id=? AND school_id=?").bind(recordId,schoolId).run();
-        await audit(env.DB,a.user,schoolId,"record.archived","grades",recordId);
-        return json({ok:true,message:"Class removed from active school choices. Historical enrolments and academic records have been preserved in the archived class."});
-      }
-      await env.DB.prepare("DELETE FROM grade_levels WHERE id=? AND school_id=?").bind(recordId,schoolId).run();
-      const verify=await env.DB.prepare("SELECT id FROM grade_levels WHERE id=? AND school_id=?").bind(recordId,schoolId).first();
-      if(verify)throw new Error("Class still exists after deletion.");
-      await audit(env.DB,a.user,schoolId,"record.deleted","grades",recordId);
-      return json({ok:true,message:"Extra class deleted. Its unused streams were removed automatically; the central learning-area catalogue was preserved."});
+      const activeEnrollments=Number((await env.DB.prepare("SELECT COUNT(*) AS total FROM learner_enrollments WHERE school_id=? AND grade_level_id=? AND status='active'").bind(schoolId,recordId).first())?.total||0);
+      const activeStreams=Number((await env.DB.prepare("SELECT COUNT(*) AS total FROM streams WHERE school_id=? AND grade_level_id=? AND status='active'").bind(schoolId,recordId).first())?.total||0);
+      await env.DB.batch([
+        env.DB.prepare("UPDATE grade_levels SET is_active=0,is_archived=1 WHERE id=? AND school_id=?").bind(recordId,schoolId),
+        env.DB.prepare("UPDATE streams SET status='archived' WHERE school_id=? AND grade_level_id=? AND status='active'").bind(schoolId,recordId)
+      ]);
+      await audit(env.DB,a.user,schoolId,"record.archived","grades",recordId);
+      return json({ok:true,archived:true,message:"Class "+grade.stage_name+" was removed from active school setup. "+activeEnrollments+" active enrolment(s) and all marks, attendance, assessments and history were preserved. "+activeStreams+" stream(s) were archived with it. No learner or academic record was deleted."});
     }
     if(name==="streams"){
-      const stream=await env.DB.prepare("SELECT id,name FROM streams WHERE id=? AND school_id=?").bind(recordId,schoolId).first();
+      const stream=await env.DB.prepare("SELECT id,name,grade_level_id FROM streams WHERE id=? AND school_id=?").bind(recordId,schoolId).first();
       if(!stream)return json({ok:false,error:"Stream not found in this school."},404);
-      try{
-        await env.DB.prepare("DELETE FROM streams WHERE id=? AND school_id=?").bind(recordId,schoolId).run();
-        await audit(env.DB,a.user,schoolId,"record.deleted","streams",recordId);
-        return json({ok:true,message:"Stream deleted. You may create another stream under this class whenever needed."});
-      }catch(deleteError){
-        const archivedName=stream.name+" [archived "+recordId.slice(0,6)+"]";
-        await env.DB.prepare("UPDATE streams SET name=?,status='archived' WHERE id=? AND school_id=?").bind(archivedName,recordId,schoolId).run();
-        await audit(env.DB,a.user,schoolId,"record.archived","streams",recordId);
-        return json({ok:true,message:"This stream is linked to existing school records, so it was archived to preserve those records. You can now create a replacement stream with the original name."});
-      }
+      const linked=Number((await env.DB.prepare("SELECT COUNT(*) AS total FROM learner_enrollments WHERE school_id=? AND stream_id=? AND status='active'").bind(schoolId,recordId).first())?.total||0);
+      await env.DB.prepare("UPDATE streams SET status='archived' WHERE id=? AND school_id=?").bind(recordId,schoolId).run();
+      await audit(env.DB,a.user,schoolId,"record.archived","streams",recordId);
+      return json({ok:true,archived:true,message:"Stream "+stream.name+" was removed from active choices. "+linked+" active learner enrolment(s) and all historical marks, attendance and other linked records were preserved. Transfer learners to another stream if they should move; no records were deleted."});
     }
     if(name==="grading-schemes"){
       const scheme=await env.DB.prepare("SELECT id,name FROM grading_schemes WHERE id=? AND school_id=?").bind(recordId,schoolId).first();
