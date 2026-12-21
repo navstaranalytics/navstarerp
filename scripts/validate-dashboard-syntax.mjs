@@ -126,8 +126,8 @@ assert.ok(streamTransferApi.includes("learner_transfers"),"Stream transfers must
 assert.ok(streamTransferApi.includes("learner.stream_transferred"),"Stream transfers must be audited.");
 assert.ok(workerSource.includes("onRequestPost as learnerStreamTransferPost"),"The Worker must import the learner stream-transfer endpoint.");
 assert.ok(workerSource.includes('route === "/api/learner-stream-transfer"'),"The Worker must route learner stream transfers.");
-assert.ok(dataApi.includes("Class "+grade.stage_name+" was removed from active school setup."),"Class removal must archive linked records rather than block deletion.");
-assert.ok(dataApi.includes("Stream "+stream.name+" was removed from active choices."),"Stream removal must archive linked records rather than block deletion.");
+assert.ok(fs.readFileSync("functions/api/data.js","utf8").includes("Class "+grade.stage_name+" was removed from active school setup."),"Class removal must archive linked records rather than block deletion.");
+assert.ok(fs.readFileSync("functions/api/data.js","utf8").includes("Stream "+stream.name+" was removed from active choices."),"Stream removal must archive linked records rather than block deletion.");
 const reportPortal=fs.readFileSync("public/school-portal.html","utf8");
 assert.ok(reportPortal.includes("data-approve-report"),"Authorised school administrators must be able to approve collected report results.");
 assert.ok(reportPortal.includes("data-publish-report"),"Approved report cards must have a publication action.");
