@@ -154,6 +154,15 @@ export async function onRequestPost({request,env}){
      if(bundle.length===2){const next=dailySlots.find(x=>x.weekday===slot.weekday&&x.period===slot.period+1&&x.start===slot.end);if(!next)continue;candidate=[slot,next];}
      if(candidate.every(x=>bundle.members.every(member=>canUse(member.allocation,x))))candidates.push(candidate);
     }
+    // Prefer a balanced weekly spread: avoid repeating the same learning area
+    // on adjacent days, avoid stacking its lessons on one day, and vary periods.
+    const spreadScore=slots=>bundle.members.reduce((total,member)=>{
+     const loads=dailyLoads.get(member.key)||new Map(),day=slots[0].weekday,dayLoad=loads.get(day)||0;
+     const previous=loads.get(day-1)||0,next=loads.get(day+1)||0;
+     const samePeriod=groupPlanned.filter(x=>x.learning_area_id===member.allocation.learning_area_id&&x.grade_level_id===member.allocation.grade_level_id&&x.stream_id===member.allocation.stream_id&&x.period===slots[0].period).length;
+     return total+dayLoad*1000+(previous+next)*350+samePeriod*120;
+    },0);
+    candidates.sort((a,b)=>spreadScore(a)-spreadScore(b)||a[0].weekday-b[0].weekday||a[0].period-b[0].period);
     return candidates;
    };
    const placeAll=remaining=>{
