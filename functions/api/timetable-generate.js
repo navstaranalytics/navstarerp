@@ -56,7 +56,6 @@ export async function onRequestPost({request,env}){
   const periods=period;
   if(periods<2)return json({ok:false,error:"The selected school day does not provide enough time for at least two lessons. Adjust the school start/end time or lesson duration."},400);
   if(breaks.some(x=>x.after_period>=periods))return json({ok:false,error:"A break is scheduled after the final available lesson. Move it earlier in the school day."},400);
-  for(const day of days)for(const slot of slots)slot.weekday===0?null:null;
   const dailySlots=days.flatMap(day=>slots.map(slot=>({...slot,weekday:day})));
   const planned=[],unplaced=[];
   const canUse=(allocation,slot)=>{
