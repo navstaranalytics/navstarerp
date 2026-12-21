@@ -1101,7 +1101,7 @@ async function loadTimetableArchive(){
   }));
  }catch(e){host.innerHTML='<div class="empty">'+esc(e.message)+'</div>'}
 }
-function loadTimetable(){
+async function loadTimetable(){
  if(!has("timetable.view"))return;loadTimetableArchive();const host=$("timetableTable");host.innerHTML='<div class="empty">Loading timetable…</div>';
  try{
   const [entries,years,terms,grades,streams,areas,staff,staffSubjects]=await Promise.all(["timetable","years","terms","grades","streams","learning-areas"].map(x=>api("/api/data/"+x+"?schoolId="+encodeURIComponent(schoolId))).concat([has("staff.manage")?api("/api/data/staff?schoolId="+encodeURIComponent(schoolId)):Promise.resolve({records:[]}),has("staff.manage")?api("/api/data/staff-learning-areas?schoolId="+encodeURIComponent(schoolId)):Promise.resolve({records:[]})]));
