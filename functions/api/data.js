@@ -364,7 +364,7 @@ async function validateLearningAreaClassAndPathway(db,name,schoolId,values,curre
   const teacher=staffId?await db.prepare("SELECT is_teacher FROM staff_profiles WHERE id=? AND school_id=? AND employment_status='active'").bind(staffId,schoolId).first():null;
   if(!teacher||Number(teacher.is_teacher)!==1)return "Select an active teacher profile. Non-teaching staff cannot receive subject allocations.";
   const comboCount=await db.prepare("SELECT COUNT(*) AS total FROM staff_learning_areas WHERE school_id=? AND staff_id=? AND status='active'").bind(schoolId,staffId).first();
-  if(Number(comboCount?.total||0)<2)return "This teacher must have at least two subjects in their teaching combination before allocation.";
+  if(Number(comboCount?.total||0)<1)return "Select at least one subject in this teacher’s teaching combination before allocation.";
   const combination=code?await db.prepare("SELECT id FROM staff_learning_areas WHERE school_id=? AND staff_id=? AND curriculum=? AND lower(learning_area_code)=lower(?) AND status='active'").bind(schoolId,staffId,grade.curriculum,code.subject_code).first():null;
   if(!combination)return "This teacher has not selected this learning area in their teaching combination. Update the teacher profile first.";
  }
@@ -659,7 +659,7 @@ export async function onRequestPost({request,env}){
     const schoolId=a.user.is_super_admin?String(body.school_id||""):a.user.school_id,staffId=String(body.staff_id||""),isTeacher=Number(body.is_teacher)===1,subjects=Array.isArray(body.subjects)?body.subjects:[];
     if(!schoolId||!staffId||(!a.user.is_super_admin&&body.school_id&&body.school_id!==schoolId))return json({ok:false,error:"School and staff profile are required."},400);
     const unique=new Map();for(const item of subjects){const curriculum=clean(item.curriculum),code=String(item.code||"").trim(),name=clean(item.name);if(curriculum&&code&&name)unique.set(curriculum+"|"+code.toLowerCase(),{curriculum,code,name})}
-    if(isTeacher&&unique.size<2)return json({ok:false,error:"A teacher must have at least two distinct subjects in their teaching combination."},400);
+    if(isTeacher&&unique.size<1)return json({ok:false,error:"Select at least one subject in the teacher’s teaching combination."},400);
     if(!isTeacher)unique.clear();const desiredCount=unique.size;
     try{
       const staff=await env.DB.prepare("SELECT id FROM staff_profiles WHERE id=? AND school_id=?").bind(staffId,schoolId).first();
