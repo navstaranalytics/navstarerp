@@ -226,24 +226,18 @@ export async function onRequestPost({request,env}){
       const streamDayKey=String(member.allocation.grade_level_id)+":"+(member.allocation.stream_id||"");
       return !(doubleDayLoads.get(streamDayKey)||new Set()).has(slots[0].weekday);
      }));
-     // Prefer at least one teaching day between double lessons in a stream.
-     // If the remaining constraints leave no spaced option, keep the best
-     // valid alternative rather than failing timetable generation.
-     const spacedDoubleCandidates=candidates.filter(slots=>bundle.members.every(member=>{
-      const used=doubleDayLoads.get(String(member.allocation.grade_level_id)+":"+(member.allocation.stream_id||""))||new Set();
-      return !used.has(slots[0].weekday-1)&&!used.has(slots[0].weekday+1);
-     }));
-     if(spacedDoubleCandidates.length)candidates=spacedDoubleCandidates;
     }
-    const freshDayCandidates=candidates.filter(slots=>bundle.members.every(member=>(dailyLoads.get(member.key)||new Map()).get(slots[0].weekday)===undefined));
-    if(freshDayCandidates.length)candidates=freshDayCandidates;
-    // Prefer non-adjacent days and balance periods after the hard day-spread rule.
+    // Spacing and fresh-day preferences must rank candidates, not remove
+    // otherwise valid slots. Removing fallback slots here can make the
+    // backtracking search report failure even when a complete timetable exists.
     const spreadScore=slots=>bundle.members.reduce((total,member)=>{
      const loads=dailyLoads.get(member.key)||new Map(),day=slots[0].weekday,dayLoad=loads.get(day)||0;
      const previous=loads.get(day-1)||0,next=loads.get(day+1)||0;
      const sameAreaPeriod=groupPlanned.filter(x=>x.learning_area_id===member.allocation.learning_area_id&&x.grade_level_id===member.allocation.grade_level_id&&x.stream_id===member.allocation.stream_id&&slots.some(slot=>x.period===slot.period)).length;
      const periodBalance=slots.reduce((sum,slot)=>sum+(periodLoads.get(slot.period)||0),0);
-     return total+dayLoad*1000+(previous+next)*350+sameAreaPeriod*120+periodBalance*35;
+     const doubleDays=doubleDayLoads.get(String(member.allocation.grade_level_id)+":"+(member.allocation.stream_id||""))||new Set();
+     const adjacentDouble= bundle.length===2 && (doubleDays.has(day-1)||doubleDays.has(day+1)) ? 1 : 0;
+     return total+dayLoad*1000+adjacentDouble*2000+(previous+next)*350+sameAreaPeriod*120+periodBalance*35;
     },0);
     candidates.sort((a,b)=>spreadScore(a)-spreadScore(b)||a[0].weekday-b[0].weekday||a[0].period-b[0].period);
     return candidates;
