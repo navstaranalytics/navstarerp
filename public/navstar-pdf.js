@@ -84,7 +84,7 @@ async function downloadTimetable(options){
   }).join("");
   return '<td class="lesson'+(entries.length>1?' parallel-cell':'')+'"'+(isDouble?' colspan="'+doubleColspan+'" data-double-session="true"':'')+'>'+(lessonCards||'<div class="subject">&nbsp;</div>')+'</td>';
  };
- const headers='<th class="day-head">DAY</th>'+cols.map(c=>c.type==="period"?'<th class="period-head"><b>'+esc(c.period.number)+'</b><span>'+esc(c.period.start)+' – '+esc(c.period.end)+'</span></th>':'<th class="break-head"><b>'+esc(c.item.label||"BREAK")+'</b><span>'+esc(c.item.start||"")+' – '+esc(c.item.end||"")+'</span></th>').join("");
+ const headers='<th class="day-head">DAY</th>'+cols.map(c=>c.type==="period"?'<th class="period-head"><b>'+esc(c.period.number)+'</b><span>'+esc(c.period.start)+' – '+esc(c.period.end)+'</span></th>':'<th class="break-head"><b>BREAK</b><span>'+esc(c.item.start||"")+' – '+esc(c.item.end||"")+'</span></th>').join("");
  const rows=days.map((day,dayIndex)=>{
   let cells='<th class="day-name">'+esc(dayLabel(day).trim().slice(0,3).toUpperCase())+'</th>';
   for(let colIndex=0;colIndex<cols.length;colIndex++){
@@ -95,7 +95,7 @@ async function downloadTimetable(options){
     if(match)colIndex+=Number(match[1])-1;
    }else{
     if(dayIndex>0)continue;
-    const label=String(c.item.label||"BREAK").trim().toUpperCase();
+    const label="BREAK";
     const stacked=Array.from(label.replace(/\\s+/g,"")).map(ch=>'<span>'+esc(ch)+'</span>').join("");
     cells+='<td class="break-cell" rowspan="'+days.length+'" aria-label="'+esc(label)+'"><div class="break-letters">'+stacked+'</div></td>';
    }
@@ -132,12 +132,12 @@ async function downloadTimetable(options){
 async function downloadWholeSchoolDaily(options){
  const o=options||{},days=o.days||[],periods=o.periods||[],breaks=o.breaks||[],items=o.items||[],classes=o.classes||[];
  if(!days.length||!periods.length||!classes.length)throw new Error("The whole-school timetable needs saved lessons, teaching days and class/stream records.");
- await loadPdfLibrary("https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js",()=>typeof window.html2pdf==="function");
- if(typeof window.html2pdf!=="function")throw new Error("PDF download is unavailable. Please check your internet connection and try again.");
+ // Print the original HTML directly to PDF. No html2canvas, screenshot, raster image,
+ // or html2pdf conversion is used; text and table borders remain selectable/vector.
  const escHtml=v=>esc(String(v??""));
  const pages=days.map((day,dayIndex)=>{
   const rows=[],breakByAfter=new Map();breaks.forEach(br=>{const n=Number(br.after_period)||0;if(!breakByAfter.has(n))breakByAfter.set(n,[]);breakByAfter.get(n).push(br)});
-  const breakRow=br=>'<tr class="break-row"><th>'+escHtml(br.label||"BREAK")+'</th><td colspan="'+classes.length+'"><span>'+escHtml(br.start||"")+' – '+escHtml(br.end||"")+'</span></td></tr>';
+  const breakRow=br=>'<tr class="break-row"><th>BREAK</th><td colspan="'+classes.length+'"><span>'+escHtml(br.start||"")+' – '+escHtml(br.end||"")+'</span></td></tr>';
   (breakByAfter.get(0)||[]).forEach(br=>rows.push(breakRow(br)));
   periods.forEach(period=>{
    const cells=classes.map(cls=>{
