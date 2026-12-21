@@ -11,7 +11,7 @@ for (const file of ["public/index.html","public/school-portal.html","public/supe
   console.log(file+": "+scripts.length+" inline script(s) passed");
 }
 
-for (const file of ["functions/api/data.js","functions/api/school-users.js","functions/api/auth.js","functions/api/schools.js","functions/api/learner-photos.js","functions/api/documents.js","functions/api/boarding-transfer.js","functions/api/backups.js","functions/api/health.js","functions/api/school-registration.js","worker.js"]) {
+for (const file of ["functions/api/data.js","functions/api/school-users.js","functions/api/auth.js","functions/api/schools.js","functions/api/learner-photos.js","functions/api/documents.js","functions/api/boarding-transfer.js","functions/api/learner-stream-transfer.js","functions/api/backups.js","functions/api/health.js","functions/api/school-registration.js","worker.js"]) {
   const source=fs.readFileSync(file,"utf8");
   const result=spawnSync(process.execPath,["--check","--input-type=module"],{input:source,encoding:"utf8"});
   if(result.status!==0) throw new Error(file+" syntax error:\\n"+result.stderr);
@@ -118,6 +118,16 @@ assert.ok(reportApproveApi.includes("status='approved'"),"Collected report cards
 assert.ok(reportApproveApi.includes("director_of_studies"),"The Director of Studies must be permitted to approve collected results.");
 const reportGenerator=fs.readFileSync("functions/api/report-card-generate.js","utf8");
 assert.ok(reportGenerator.includes("Published reports are protected from draft regeneration"),"Draft generation must not silently overwrite published reports.");
+assert.ok(reportGenerator.includes("COALESCE(st.name,''),l.last_name,l.first_name"),"Class report cards must be grouped by stream and learner.");
+assert.ok(reportGenerator.includes("(? IS NULL OR a.stream_id IS NULL OR a.stream_id IS ?)"),"Class report generation must include marks from every stream in the selected class.");
+assert.ok(reportPortal.includes("Refresh latest data &amp; Download PDF"),"Report-card PDF download must refresh saved marks and learner details.");
+const streamTransferApi=fs.readFileSync("functions/api/learner-stream-transfer.js","utf8");
+assert.ok(streamTransferApi.includes("learner_transfers"),"Stream transfers must be recorded in learner transfer history.");
+assert.ok(streamTransferApi.includes("learner.stream_transferred"),"Stream transfers must be audited.");
+assert.ok(workerSource.includes("onRequestPost as learnerStreamTransferPost"),"The Worker must import the learner stream-transfer endpoint.");
+assert.ok(workerSource.includes('route === "/api/learner-stream-transfer"'),"The Worker must route learner stream transfers.");
+assert.ok(dataApi.includes("Class "+grade.stage_name+" was removed from active school setup."),"Class removal must archive linked records rather than block deletion.");
+assert.ok(dataApi.includes("Stream "+stream.name+" was removed from active choices."),"Stream removal must archive linked records rather than block deletion.");
 const reportPortal=fs.readFileSync("public/school-portal.html","utf8");
 assert.ok(reportPortal.includes("data-approve-report"),"Authorised school administrators must be able to approve collected report results.");
 assert.ok(reportPortal.includes("data-publish-report"),"Approved report cards must have a publication action.");
