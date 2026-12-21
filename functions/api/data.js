@@ -201,7 +201,7 @@ async function validateTeacherWrite(db,user,name,values){
   year=a.academic_year_id;term=a.term_id;grade=a.grade_level_id;stream=a.stream_id;area=a.learning_area_id;pathway=a.pathway;
   if(isCompetency){const learner=await db.prepare("SELECT pathway FROM learners WHERE id=? AND school_id=?").bind(values.learner_id,user.school_id).first();pathway=learner?.pathway??null;}
   const enrolled=await db.prepare("SELECT le.stream_id FROM learner_enrollments le JOIN learners l ON l.id=le.learner_id AND l.school_id=le.school_id WHERE le.learner_id=? AND le.school_id=? AND le.academic_year_id=? AND le.grade_level_id=? AND (? IS NULL OR le.stream_id=?) AND le.status='active' AND (? IS NULL OR l.pathway=?) LIMIT 1").bind(values.learner_id,user.school_id,year,grade,stream||null,stream||null,pathway,pathway).first();
-  if(!enrolled)return "The learner is not actively enrolled in the selected class or pathway for this examination.";stream=enrolled.stream_id||null;
+  if(!enrolled)return "The learner is not actively enrolled in the selected class or pathway for this examination.";stream=enrolled.stream_id||null;if(name==="assessment-results"&&!stream)return "Teacher marks can only be entered for a stream-specific assessment. Select a stream from your teaching allocation.";
   if(!isCompetency){const eligible=await validateAssessmentLearner(db,user.school_id,values.assessment_id,values.learner_id);if(eligible.error)return eligible.error;}
  }
  if(name==="attendance-records"){
