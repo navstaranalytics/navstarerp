@@ -133,10 +133,10 @@ assert.ok(streamTransferApi.includes("learner_transfers"),"Stream transfers must
 assert.ok(streamTransferApi.includes("learner.stream_transferred"),"Stream transfers must be audited.");
 assert.ok(fs.readFileSync("worker.js","utf8").includes("onRequestPost as learnerStreamTransferPost"),"The Worker must import the learner stream-transfer endpoint.");
 assert.ok(fs.readFileSync("worker.js","utf8").includes('route === "/api/learner-stream-transfer"'),"The Worker must route learner stream transfers.");
-const dataApi=fs.readFileSync("functions/api/data.js","utf8");
-assert.ok(dataApi.includes("async function linkedRecordCounts"),"Permanent class and stream deletion must check linked records.");
-assert.ok(dataApi.includes("class.permanently_deleted"),"Empty classes must be permanently deleted after references are cleared.");
-assert.ok(dataApi.includes("stream.permanently_deleted"),"Empty streams must be permanently deleted after references are cleared.");
+const permanentDeleteApi=fs.readFileSync("functions/api/data.js","utf8");
+assert.ok(permanentDeleteApi.includes("async function linkedRecordCounts"),"Permanent class and stream deletion must check linked records.");
+assert.ok(permanentDeleteApi.includes("class.permanently_deleted"),"Empty classes must be permanently deleted after references are cleared.");
+assert.ok(permanentDeleteApi.includes("stream.permanently_deleted"),"Empty streams must be permanently deleted after references are cleared.");
 assert.ok(reportPortal.includes("data-approve-report"),"Authorised school administrators must be able to approve collected report results.");
 assert.ok(reportPortal.includes("data-publish-report"),"Approved report cards must have a publication action.");
 assert.ok(reportPortal.includes("/api/report-cards/publish"),"The publish action must call the dedicated publication API.");
