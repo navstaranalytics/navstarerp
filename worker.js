@@ -365,41 +365,13 @@ export default {
         if (data.ok && data.setupRequired) return Response.redirect(new URL("/setup-admin", url), 302);
       } catch {}
     }
-    const publicPages = ["/login", "/setup-admin", "/setup-database"];
-    // One shared sign-in entry. After authentication, route each account to its
-    // own workspace without exposing separate login pages for each role.
-    const isPublicHome = route === "/" || route === "/index.html";
-    const portalPages = ["/school-portal", "/parent-portal", "/super-admin", "/school-portal.html", "/parent-portal.html", "/super-admin.html"];
-    if (route === "/" || route === "/login") {
-      const session = await getAuthenticatedSession(request, env);
-      if (session) {
-        const destination = session.is_super_admin ? "/super-admin" :
-          (["parent","student"].includes(session.role_key) ? "/parent-portal" : "/school-portal");
-        return Response.redirect(new URL(destination, url), 302);
-      }
-      if (route === "/") return Response.redirect(new URL("/login", url), 302);
-    }
-    if (!isPublicHome && !publicPages.includes(route) && !route.startsWith("/api/")) {
-      const session = await getAuthenticatedSession(request, env);
-      if (!session) {
-        try {
-          const state = await setupStatusGet({ request, env, params: {}, data: {} });
-          const data = await state.json();
-          const destination = data.ok && data.setupRequired ? "/setup-admin" : "/login";
-          return Response.redirect(new URL(destination, url), 302);
-        } catch {
-          return Response.redirect(new URL("/login", url), 302);
-        }
-      }
-      const familyRole = ["parent","student"].includes(session.role_key);
-      const destination = session.is_super_admin ? "/super-admin" : (familyRole ? "/parent-portal" : "/school-portal");
-      if (portalPages.includes(route) && route.replace(".html","") !== destination)
-        return Response.redirect(new URL(destination, url), 302);
-      if (!portalPages.includes(route) && !["/login","/setup-admin","/setup-database"].includes(route) &&
-          !route.startsWith("/api/") && route !== "/index.html" && route !== "/") {
-        // Other protected pages continue to use the same role-specific workspace.
-      }
-    }
+    // The browser cannot attach the tab-scoped X-Navstar-Session header to a
+    // top-level document navigation. Therefore, never gate static workspace
+    // shells with getAuthenticatedSession here: doing so sends every successful
+    // login straight back to /login. The workspace JavaScript validates the
+    // tab-scoped token through /api/auth/me, and every data/API route remains
+    // protected by getAuthenticatedSession.
+    if (route === "/") return Response.redirect(new URL("/login", url), 302);
     if (env.ASSETS) {
       const assetUrl=new URL(url);
       if(cleanPages[route])assetUrl.pathname=cleanPages[route];
