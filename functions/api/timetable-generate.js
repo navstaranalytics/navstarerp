@@ -218,7 +218,7 @@ export async function onRequestPost({request,env}){
     // Double sessions for each learning area must use distinct weekdays.
     // Single lessons remain flexible and use unused days first where possible.
     if(bundle.length===2){
-     candidates=candidates.filter(slots=>bundle.members.every(member=>!(doubleDayLoads.get(String(member.allocation.grade_level_id)+":"+String(member.allocation.learning_area_id))||new Set()).has(slots[0].weekday)));
+     candidates=candidates.filter(slots=>bundle.members.every(member=>!(doubleDayLoads.get(member.key)||new Set()).has(slots[0].weekday)));
     }
     const freshDayCandidates=candidates.filter(slots=>bundle.members.every(member=>(dailyLoads.get(member.key)||new Map()).get(slots[0].weekday)===undefined));
     if(freshDayCandidates.length)candidates=freshDayCandidates;
@@ -249,7 +249,7 @@ export async function onRequestPost({request,env}){
       const dailyLoad=dailyLoads.get(member.key),day=slots[0].weekday;
       loadSnapshots.push({dailyLoad,day,previous:dailyLoad.get(day)||0});dailyLoad.set(day,(dailyLoad.get(day)||0)+bundle.length);
       if(bundle.length===2){
-       const doubleKey=String(member.allocation.grade_level_id)+":"+String(member.allocation.learning_area_id);
+       const doubleKey=member.key;
        let doubleDays=doubleDayLoads.get(doubleKey);
        if(!doubleDays){doubleDays=new Set();doubleDayLoads.set(doubleKey,doubleDays);}
        doubleSnapshots.push({doubleDays,day,had:doubleDays.has(day)});
