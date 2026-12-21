@@ -1095,8 +1095,8 @@ async function loadTimetableArchive(){
      let cursor=toMinutes(schedule.start_time||"08:00");const periods=[];
      for(let n=1;n<=count;n++){const start=fmt(cursor),end=fmt(cursor+duration);periods.push({number:n,start,end});cursor+=duration;const br=breaks.find(x=>Number(x.after_period)===n);if(br){br.start=fmt(cursor);br.end=fmt(cursor+Number(br.duration_minutes||0));cursor+=Number(br.duration_minutes||0)}}
      const days=(schedule.days||[1,2,3,4,5]).map(Number).filter(n=>n>=1&&n<=7).map(n=>({value:n,label:weekdayNames[n]}));
-     const schoolLabel=$("schoolName")?.textContent||"School";const streamRecord=streamById.get(String(group.items[0]?.stream_id||"")),streamLabel=streamRecord?.name||group.items[0]?.stream_name||"",title=group.grade+" - "+schoolLabel+(streamLabel?" ("+streamLabel+")":"");
-     await window.NavstarPDF.downloadTimetable({title,schoolName:title,days,periods,breaks,items:group.items,footerNote:"Navstar Systems · Generated "+new Date(group.created).toLocaleString()});
+     const schoolLabel=$("schoolName")?.textContent||"School";const streamRecord=streamById.get(String(group.items[0]?.stream_id||"")),streamLabel=streamRecord?.name||group.items[0]?.stream_name||"",classLabel=group.grade+(streamLabel?" - "+streamLabel:""),title=classLabel+" · "+schoolLabel;
+     await window.NavstarPDF.downloadTimetable({title,schoolName:schoolLabel,classLabel,days,periods,breaks,items:group.items,footerNote:"Navstar Systems · Generated "+new Date(group.created).toLocaleString()});
     }
     message("autoTimetableNotice",groups.size+" timetable PDF(s) prepared in the selected scope.");
    }catch(error){message("autoTimetableNotice",error.message||"The timetable PDF could not be prepared.",true)}
