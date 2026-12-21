@@ -218,10 +218,14 @@ export async function onRequestPost({request,env}){
      const distinctTeachers=bundle.synchronized||bundle.members.every((member,index)=>!member.allocation.staff_id||bundle.members.slice(0,index).every(other=>String(other.allocation.staff_id||"")!==String(member.allocation.staff_id)));
      if(distinctTeachers&&candidate.every(x=>bundle.members.every(member=>canUse(member.allocation,x))))candidates.push(candidate);
     }
-    // Double sessions for each learning area must use distinct weekdays.
-    // Single lessons remain flexible and use unused days first where possible.
+    // Hard rule: each stream may have at most ONE double-lesson session
+    // across ALL learning areas on a weekday. Spread double sessions over
+    // different teaching days before placing any second double on a day.
     if(bundle.length===2){
-     candidates=candidates.filter(slots=>bundle.members.every(member=>!(doubleDayLoads.get(member.key)||new Set()).has(slots[0].weekday)));
+     candidates=candidates.filter(slots=>bundle.members.every(member=>{
+      const streamDayKey=String(member.allocation.grade_level_id)+":"+(member.allocation.stream_id||"");
+      return !(doubleDayLoads.get(streamDayKey)||new Set()).has(slots[0].weekday);
+     }));
     }
     const freshDayCandidates=candidates.filter(slots=>bundle.members.every(member=>(dailyLoads.get(member.key)||new Map()).get(slots[0].weekday)===undefined));
     if(freshDayCandidates.length)candidates=freshDayCandidates;
@@ -252,7 +256,7 @@ export async function onRequestPost({request,env}){
       const dailyLoad=dailyLoads.get(member.key),day=slots[0].weekday;
       loadSnapshots.push({dailyLoad,day,previous:dailyLoad.get(day)||0});dailyLoad.set(day,(dailyLoad.get(day)||0)+bundle.length);
       if(bundle.length===2){
-       const doubleKey=member.key;
+       const doubleKey=String(member.allocation.grade_level_id)+":"+(member.allocation.stream_id||"");
        let doubleDays=doubleDayLoads.get(doubleKey);
        if(!doubleDays){doubleDays=new Set();doubleDayLoads.set(doubleKey,doubleDays);}
        doubleSnapshots.push({doubleDays,day,had:doubleDays.has(day)});
