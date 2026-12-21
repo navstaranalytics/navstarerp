@@ -47,9 +47,10 @@ export async function onRequestPost({request,env}){
   const allAreas=areaRows.results||[],gradeIds=grades.map(x=>x.id);
   const streamRows=await env.DB.prepare("SELECT id,grade_level_id,name FROM streams WHERE school_id=? AND status='active' AND grade_level_id IN ("+gradeIds.map(()=>"?").join(",")+") ORDER BY grade_level_id,name").bind(schoolId,...gradeIds).all();
   const streamsByGrade=new Map();for(const st of streamRows.results||[]){if(!streamsByGrade.has(st.grade_level_id))streamsByGrade.set(st.grade_level_id,[]);streamsByGrade.get(st.grade_level_id).push(st)}
-  const registeredClasses=await env.DB.prepare("SELECT id,grade_level_id,stream_id FROM classes WHERE school_id=? AND academic_year_id=? AND status='active' AND grade_level_id IN ("+gradeIds.map(()=>"?").join(",")+") ORDER BY grade_level_id,stream_id").bind(schoolId,yearId,...gradeIds).all();
-  const classRows=registeredClasses.results||[];
-  if(!classRows.length)return json({ok:false,error:"No active registered classes were found for this academic year. Create the class and stream records before generating timetables."},409);
+  // Class groups are centrally configured; schools register streams under each active grade.
+  // Build timetable targets from real grade/stream records, not the legacy classes table.
+  const classRows=grades.flatMap(grade=>(streamsByGrade.get(grade.id)||[]).map(stream=>({grade_level_id:grade.id,stream_id:stream.id})));
+  if(!classRows.length)return json({ok:false,error:"No active streams were found under the selected classes. Add and activate at least one stream under each class before generating timetables.",gradesWithoutStreams:grades.filter(grade=>!(streamsByGrade.get(grade.id)||[]).length).map(g=>g.grade_name)},409);
   const teacherRows=await env.DB.prepare("SELECT ta.id,ta.staff_id,ta.grade_level_id,ta.stream_id,ta.learning_area_id,ta.pathway,ta.term_id,ta.created_at,sp.user_id,sp.staff_number,u.full_name AS teacher_name,sp.employment_status FROM teacher_allocations ta JOIN staff_profiles sp ON sp.id=ta.staff_id AND sp.school_id=ta.school_id LEFT JOIN users u ON u.id=sp.user_id WHERE ta.school_id=? AND ta.academic_year_id=? AND (ta.term_id IS NULL OR ta.term_id IS ?) AND sp.employment_status='active'").bind(schoolId,yearId,termId).all();
   const normalizeAllocationPath=v=>String(v||"").toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g," ").trim();
   const allocationRows=teacherRows.results||[],seenAllocationKeys=new Map(),duplicateIds=[];
