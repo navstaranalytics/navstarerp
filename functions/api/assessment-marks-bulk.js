@@ -31,7 +31,7 @@ export async function onRequestPost({request,env}){
    if(!effectiveStream)return json({ok:false,error:"Select one of your allocated streams before entering marks."},403);
    const staff=await env.DB.prepare("SELECT id FROM staff_profiles WHERE user_id=? AND school_id=? AND employment_status='active'").bind(user.id,schoolId).first();
    if(!staff)return json({ok:false,error:"Your active teacher profile was not found."},403);
-   const allocation=await env.DB.prepare("SELECT 1 FROM teacher_allocations WHERE school_id=? AND staff_id=? AND academic_year_id=? AND (term_id IS NULL OR term_id IS ?) AND grade_level_id=? AND stream_id=? AND learning_area_id=? AND (pathway IS NULL OR pathway IS ?) LIMIT 1").bind(schoolId,staff.id,assessment.academic_year_id,assessment.term_id||null,assessment.grade_level_id,effectiveStream,assessment.learning_area_id,assessment.pathway||null).first();
+   const allocation=await env.DB.prepare("SELECT 1 FROM teacher_allocations WHERE school_id=? AND staff_id=? AND academic_year_id=? AND (term_id IS NULL OR term_id IS ?) AND grade_level_id=? AND (stream_id IS NULL OR stream_id=?) AND learning_area_id=? AND (pathway IS NULL OR pathway IS ?) LIMIT 1").bind(schoolId,staff.id,assessment.academic_year_id,assessment.term_id||null,assessment.grade_level_id,effectiveStream,assessment.learning_area_id,assessment.pathway||null).first();
    if(!allocation)return json({ok:false,error:"This examination is outside your allocated learning area and stream."},403);
   }
   const seen=new Set(),statements=[];
