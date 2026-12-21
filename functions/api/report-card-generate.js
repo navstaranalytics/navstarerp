@@ -59,7 +59,10 @@ export async function onRequestPost({request,env}){
    else updates.push(env.DB.prepare("INSERT INTO report_cards(id,school_id,learner_id,academic_year_id,term_id,report_data_json,status,created_by) VALUES(?,?,?,?,?,?,'generated',?)").bind(reportCardId,schoolId,learner.id,yearId,termId,serializedData,actor.id));
   }
   for(let offset=0;offset<updates.length;offset+=100)await env.DB.batch(updates.slice(offset,offset+100));
+  const reportCardRows=[];for(let offset=0;offset<generatedReportCardIds.length;offset+=80){const ids=generatedReportCardIds.slice(offset,offset+80),marks=ids.map(()=>"?").join(",");const result=await env.DB.prepare("SELECT * FROM report_cards WHERE school_id=? AND id IN ("+marks+")").bind(schoolId,...ids).all();reportCardRows.push(...(result.results||[]))}
+  const orderedRows=generatedReportCardIds.map(reportId=>reportCardRows.find(row=>row.id===reportId)).filter(Boolean);
+  if(orderedRows.length!==generatedReportCardIds.length)return json({ok:false,error:"Report cards were saved but could not all be retrieved for display. Refresh the report-card list."},500);
   const refreshed=cohort.length-preservedPublished;
-  return json({ok:true,generated:cohort.length,refreshed,preserved_published:preservedPublished,withMarks:cohort.filter(x=>(byLearner.get(x.id)||[]).length>0).length,report_card_ids:generatedReportCardIds,message:"Prepared "+cohort.length+" report cards using the latest saved class data. "+preservedPublished+" already-published report(s) were protected and left unchanged."},201);
+  return json({ok:true,generated:cohort.length,refreshed,preserved_published:preservedPublished,withMarks:cohort.filter(x=>(byLearner.get(x.id)||[]).length>0).length,report_card_ids:generatedReportCardIds,report_cards:orderedRows,message:"Generated "+cohort.length+" report cards and retrieved the saved learner records for display. "+preservedPublished+" already-published report(s) were protected and left unchanged."},201);
  }catch(e){console.error("Report card generation",e);return json({ok:false,error:"Report cards could not be generated. Check that the grading and assessment tables are installed."},500)}
 }
