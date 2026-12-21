@@ -184,7 +184,7 @@ export default {
       return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST" } });
     }
     if (route === "/api/assessment-marks/bulk") { if(request.method!=="POST")return new Response("Method not allowed",{status:405,headers:{Allow:"POST"}});return assessmentMarksBulkPost({request,env}); }
-    if (route === "/api/assessment-marks/approval") {
+    if (route === "/api/assessment-marks-approval") {
       if (request.method === "GET") return assessmentMarksApprovalGet({ request, env });
       if (request.method === "POST") return assessmentMarksApprovalPost({ request, env });
       return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST" } });
