@@ -334,8 +334,9 @@ assert.match(schoolPortal,/async function loadAcademicSetup\(\)/,"Learning Areas
 console.log("School Admin staff, attendance, timetable, finance, assessments, analytics and learning-area workspace regression checks passed.");
 assert.doesNotMatch(schoolPortal,/localStorage/,"School Admin persistent school data must not be stored in browser localStorage.");
 
-assert.match(schoolPortal,/Teaching staff must have at least two learning areas or subjects selected in their staff profile/,"Teacher allocation must explain the minimum two-subject teaching profile requirement.");
-assert.match(schoolPortal,/subjects\.length<2/,"Teacher allocation must block teachers whose approved subject combination has fewer than two active learning areas.");
+assert.match(schoolPortal,/Teaching staff can have one or more learning areas or subjects selected in their staff profile/,"Teacher allocation must allow a single active subject.");
+assert.match(schoolPortal,/multiple size="7"/,"Teacher allocation must support selecting multiple learning areas in one submission.");
+assert.match(schoolPortal,/selectedOptions\]\.map\(x=>x\.value\)/,"Teacher allocation must save each selected learning area separately.");
 assert.match(schoolPortal,/async function loadTeacherWorkloads\(\)/,"Teacher workloads must have a dedicated data loader.");
 assert.match(schoolPortal,/async function loadClassTeachers\(\)/,"Class/Grade teacher assignments must have a dedicated data loader.");
 assert.match(schoolPortal,/CBE uses Grade Teacher; 8-4-4 uses Class Teacher/,"Teacher allocation must preserve curriculum-specific Grade Teacher and Class Teacher terminology.");
@@ -363,8 +364,8 @@ assert.match(familyPortalUi,/Class timetable/,"Parent and learner portal must di
 console.log("Stage IV family portal, guardian tenant isolation and M-Pesa payment verification regression checks passed.");
 
 const teacherAllocationApi=fs.readFileSync("functions/api/data.js","utf8");
-assert.match(teacherAllocationApi,/if\(Number\(comboCount\?\.total\|\|0\)<2\)/,"Server must reject teacher allocations until at least two active subjects are configured.");
-assert.match(teacherAllocationApi,/A teacher must have at least two distinct subjects in their teaching combination/,"Teacher profile API must enforce two distinct subjects, not rely only on browser validation.");
+assert.match(teacherAllocationApi,/if\(Number\(comboCount\?\.total\|\|0\)<1\)/,"Server must permit allocation when at least one active subject is configured.");
+assert.match(teacherAllocationApi,/if\(isTeacher&&unique\.size<1\)/,"Teacher profile API must require only one subject, while supporting larger combinations.");
 assert.match(teacherAllocationApi,/Non-teaching staff cannot receive subject allocations/,"Non-teaching staff must be excluded from subject allocation at the API layer.");
 assert.match(teacherAllocationApi,/staff_learning_areas WHERE school_id=\? AND staff_id=\? AND curriculum=\? AND lower\(learning_area_code\)=lower\(\?\) AND status='active'/,"Teacher allocation must match the teacher's active subject code and curriculum.");
 console.log("Stage III server-side teacher eligibility and curriculum allocation checks passed.");
