@@ -131,6 +131,12 @@ assert.ok(reportPortal.includes("learnerRows=rows.map"),"Generated report cards 
 assert.ok(reportPortal.includes("loadReportCards([])"),"School Analytics must list saved report cards after reload.");
 assert.ok(reportPortal.includes('value="__ALL__"')||reportPortal.includes('allOption.value="__ALL__"'),"Assessment creation must offer all learning areas.");
 assert.ok(reportPortal.includes("refreshAssessmentIdentity"),"Assessment number and examination session must be generated automatically.");
+assert.ok(reportPortal.includes('name="assessment_category"'),"Assessment creation must require a formal or internal assessment group.");
+assert.ok(reportPortal.includes('data-assessment-category="formal"')&&reportPortal.includes('data-assessment-category="internal"'),"Formal and internal assessment types must be separated into their own groups.");
+assert.ok(reportPortal.includes('groupId=(scope==="school"?"WS-":"CL-")+generatedNumber'),"Class assessments must be grouped separately from whole-school examinations.");
+assert.ok(reportPortal.includes('data-release-assessment'),"Each selected class or whole-school exam group must have its own release action.");
+assert.ok(reportPortal.includes('method:"PATCH",body:JSON.stringify({status:"published"})'),"Releasing an exam must publish only the selected assessment group.");
+assert.ok(reportPortal.includes('const group=/^(WS-|CL-)/.test(String(a.assessment_number||""))'),"A class exam register must load all its learning-area registers without mixing other classes.");
 assert.ok(reportPortal.includes("data-download-history-report"),"Saved report cards must be listed with a download action in Settings.");
 const streamTransferApi=fs.readFileSync("functions/api/learner-stream-transfer.js","utf8");
 assert.ok(streamTransferApi.includes("learner_transfers"),"Stream transfers must be recorded in learner transfer history.");
