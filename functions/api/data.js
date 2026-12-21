@@ -502,7 +502,7 @@ export async function onRequestGet({request,env}){
       // or being reconfigured; historical offerings remain visible and manageable.
     }
     if(cfg.scope)sql+=teacherFilter(name,a.user);
-    sql+=(name==="audit"?" ORDER BY created_at DESC LIMIT 500":" ORDER BY rowid DESC LIMIT 1000");
+    if(name==="report-cards"){const requestedLimit=Number(url.searchParams.get("limit")||"2000"),reportLimit=Number.isFinite(requestedLimit)?Math.max(1,Math.min(5000,Math.floor(requestedLimit))):2000;sql+=" ORDER BY rowid DESC LIMIT "+reportLimit;}else sql+=(name==="audit"?" ORDER BY created_at DESC LIMIT 500":" ORDER BY rowid DESC LIMIT 1000");
     const statement=env.DB.prepare(sql);
     const rows=cfg.scope?await statement.bind(...queryArgs).all():await statement.all();
     if(name==="attendance-sessions"){
