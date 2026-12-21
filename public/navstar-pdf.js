@@ -84,7 +84,7 @@ async function downloadTimetable(options){
   }).join("");
   return '<td class="lesson'+(entries.length>1?' parallel-cell':'')+'"'+(isDouble?' colspan="'+doubleColspan+'" data-double-session="true"':'')+'>'+(lessonCards||'<div class="subject">&nbsp;</div>')+'</td>';
  };
- const headers='<th class="day-head">DAY</th>'+cols.map(c=>c.type==="period"?'<th class="period-head"><b>'+esc(c.period.number)+'</b><span>'+esc(c.period.start)+' – '+esc(c.period.end)+'</span></th>':'<th class="break-head"><b>BREAK</b><span>'+esc(c.item.start||"")+' – '+esc(c.item.end||"")+'</span></th>').join("");
+ const headers='<th class="day-head">DAY</th>'+cols.map(c=>c.type==="period"?'<th class="period-head"><b>'+esc(c.period.number)+'</b><span>'+esc(c.period.start)+' – '+esc(c.period.end)+'</span></th>':'<th class="break-head"><b>'+esc(String(c.item.label||c.item.type||c.item.name||"BREAK").toUpperCase())+'</b><span>'+esc(c.item.start||"")+' – '+esc(c.item.end||"")+'</span></th>').join("");
  const rows=days.map((day,dayIndex)=>{
   let cells='<th class="day-name">'+esc(dayLabel(day).trim().slice(0,3).toUpperCase())+'</th>';
   for(let colIndex=0;colIndex<cols.length;colIndex++){
@@ -95,7 +95,7 @@ async function downloadTimetable(options){
     if(match)colIndex+=Number(match[1])-1;
    }else{
     if(dayIndex>0)continue;
-    const label="BREAK";
+    const label=String(c.item.label||c.item.type||c.item.name||"BREAK").toUpperCase();
     const stacked=Array.from(label.replace(/\\s+/g,"")).map(ch=>'<span>'+esc(ch)+'</span>').join("");
     cells+='<td class="break-cell" rowspan="'+days.length+'" aria-label="'+esc(label)+'"><div class="break-letters">'+stacked+'</div></td>';
    }
