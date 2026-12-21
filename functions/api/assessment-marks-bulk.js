@@ -21,6 +21,7 @@ export async function onRequestPost({request,env}){
  try{
   const assessment=await env.DB.prepare("SELECT a.*,g.stage_name,st.name AS stream_name,la.name AS learning_area_name FROM assessments a JOIN grade_levels g ON g.id=a.grade_level_id AND g.school_id=a.school_id LEFT JOIN streams st ON st.id=a.stream_id AND st.school_id=a.school_id JOIN learning_areas la ON la.id=a.learning_area_id AND la.school_id=a.school_id WHERE a.id=? AND a.school_id=?").bind(assessmentId,schoolId).first();
   if(!assessment)return json({ok:false,error:"The selected examination does not belong to this school."},404);
+  if(String(assessment.status||"").toLowerCase()!=="published")return json({ok:false,error:"This examination is not active for marks entry. Ask the Director of Studies or administrator to release it first."},403);
   const effectiveStream=streamId||assessment.stream_id||"";
   if(assessment.stream_id&&effectiveStream&&assessment.stream_id!==effectiveStream)return json({ok:false,error:"The selected stream does not match this examination register."},403);
   const deadline=String(assessment.mark_submission_deadline||"").slice(0,10),today=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Nairobi",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
