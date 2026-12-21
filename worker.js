@@ -352,7 +352,9 @@ export default {
       } catch {}
     }
     const publicPages = ["/login", "/setup-admin", "/setup-database", "/school-portal", "/super-admin"];
-    if (!publicPages.includes(route) && !route.startsWith("/api/") && !["/school-portal.html","/super-admin.html"].includes(route)) {
+    // The public marketing homepage must be accessible without authentication.
+    const isPublicHome = route === "/" || route === "/index.html";
+    if (!isPublicHome && !publicPages.includes(route) && !route.startsWith("/api/") && !["/school-portal.html","/super-admin.html"].includes(route)) {
       const session = await getAuthenticatedSession(request, env);
       if (!session) {
         try {
