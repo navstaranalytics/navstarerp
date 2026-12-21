@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";
-for (const file of ["public/school-portal.html","public/super-admin.html","public/parent-portal.html"]) {
+for (const file of ["public/index.html","public/school-portal.html","public/super-admin.html","public/parent-portal.html"]) {
   const html=fs.readFileSync(file,"utf8");
   const scripts=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)].map(x=>x[1]).filter(x=>x.trim());
   if(!scripts.length) throw new Error("No inline JavaScript found in "+file);
@@ -11,12 +11,30 @@ for (const file of ["public/school-portal.html","public/super-admin.html","publi
   console.log(file+": "+scripts.length+" inline script(s) passed");
 }
 
-for (const file of ["functions/api/data.js","functions/api/school-users.js","functions/api/auth.js","functions/api/schools.js","functions/api/learner-photos.js","functions/api/documents.js","functions/api/boarding-transfer.js","functions/api/backups.js","functions/api/health.js","worker.js"]) {
+for (const file of ["functions/api/data.js","functions/api/school-users.js","functions/api/auth.js","functions/api/schools.js","functions/api/learner-photos.js","functions/api/documents.js","functions/api/boarding-transfer.js","functions/api/backups.js","functions/api/health.js","functions/api/school-registration.js","worker.js"]) {
   const source=fs.readFileSync(file,"utf8");
   const result=spawnSync(process.execPath,["--check","--input-type=module"],{input:source,encoding:"utf8"});
   if(result.status!==0) throw new Error(file+" syntax error:\\n"+result.stderr);
   console.log(file+": module syntax passed");
 }
+
+const registrationPage=fs.readFileSync("public/index.html","utf8");
+assert.match(registrationPage,/<a href="#register" data-tab="register" class="login">Register School<\/a>/,"Public navigation must provide a direct Register School tab.");
+assert.match(registrationPage,/<section class="page-panel" id="register"/,"School registration must have its own public page, separate from Contact.");
+assert.doesNotMatch(registrationPage.slice(registrationPage.indexOf('id="contact"'),registrationPage.indexOf("</main>")),/schoolRegistrationForm/,"School registration form must not be embedded in Contact.");
+assert.match(registrationPage,/attachAvailability\('requestUsername','username'/,"Username availability must be checked while typing.");
+assert.match(registrationPage,/attachAvailability\('requestEmail','email'/,"Email availability must be checked while typing.");
+assert.match(registrationPage,/name="school_levels"/,"School levels must be selected from structured options.");
+assert.match(registrationPage,/plan_code==='PILOTING'/,"Free Piloting plan must be selected by default when available.");
+const registrationApi=fs.readFileSync("functions/api/school-registration.js","utf8");
+assert.match(registrationApi,/sendNavstarEmail/,"School registration must send confirmation and Admin notification emails.");
+assert.match(registrationApi,/email_normalized/,"School registration must prevent duplicate email registrations.");
+assert.match(registrationApi,/username_normalized/,"School registration must prevent duplicate usernames.");
+assert.match(registrationApi,/status:'pending'|status:'pending'/,"School registrations must remain pending until Super Admin activation.");
+const registrationMigration=fs.readFileSync("migrations/0030_school_registration_details_and_pilot.sql","utf8");
+assert.match(registrationMigration,/plan_code,name,description/,"D1 must seed the free Piloting subscription plan.");
+assert.match(registrationMigration,/'PILOTING','Piloting'/,"Piloting plan must be identified and free.");
+console.log("Public school registration, live availability, free pilot and email confirmation checks passed.");
 
 const pdfCheck=spawnSync(process.execPath,["--check","public/navstar-pdf.js"],{encoding:"utf8"});
 if(pdfCheck.status!==0) throw new Error("public/navstar-pdf.js syntax error:\n"+pdfCheck.stderr);
