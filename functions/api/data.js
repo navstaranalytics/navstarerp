@@ -124,6 +124,7 @@ const permissionFor=(name,write=false)=>{
 function allowed(user,permission){
   if(user.is_super_admin)return true;
   if(!user.school_id||!permission||permission==="platform.manage")return false;
+  if(permission==="reports.view"&&user.permissions.includes("academics.manage"))return true;
   if(permission==="learner.learning.areas.manage")return user.permissions.includes("academics.manage")||user.permissions.includes("allocations.manage");
   return user.permissions.includes(permission);
 }
