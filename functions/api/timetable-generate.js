@@ -249,8 +249,9 @@ export async function onRequestPost({request,env}){
       const dailyLoad=dailyLoads.get(member.key),day=slots[0].weekday;
       loadSnapshots.push({dailyLoad,day,previous:dailyLoad.get(day)||0});dailyLoad.set(day,(dailyLoad.get(day)||0)+bundle.length);
       if(bundle.length===2){
-       let doubleDays=doubleDayLoads.get(member.key);
-       if(!doubleDays){doubleDays=new Set();doubleDayLoads.set(member.key,doubleDays);}
+       const doubleKey=String(member.allocation.grade_level_id)+":"+String(member.allocation.learning_area_id);
+       let doubleDays=doubleDayLoads.get(doubleKey);
+       if(!doubleDays){doubleDays=new Set();doubleDayLoads.set(doubleKey,doubleDays);}
        doubleSnapshots.push({doubleDays,day,had:doubleDays.has(day)});
        doubleDays.add(day);
       }
