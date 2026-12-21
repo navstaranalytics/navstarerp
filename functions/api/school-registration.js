@@ -8,11 +8,14 @@ async function availability(env,kind,value){
  const v=clean(value,kind==="email"?180:32).toLowerCase();
  if(kind==="username"&&!usernamePattern.test(v))return {available:false,valid:false,message:"Use 3–32 letters, numbers, dots, underscores or hyphens."};
  if(kind==="email"&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))return {available:false,valid:false,message:"Enter a valid email address."};
- const col=kind==="email"?"email_normalized":"username_normalized";
- const user=await env.DB.prepare("SELECT id FROM users WHERE "+col+"=? LIMIT 1").bind(v).first();
- if(user)return {available:false,valid:true,message:kind==="email"?"This email is already registered. Use another email.":"This username is already in use. Choose another."};
- const reserved=await env.DB.prepare("SELECT id FROM school_registration_requests WHERE "+col+"=? AND status IN ('pending','reviewing','approved') LIMIT 1").bind(v).first();
- if(reserved)return {available:false,valid:true,message:kind==="email"?"This email already has a pending school registration.":"This username is reserved by another school registration."};
+ if(kind==="username"){
+  const user=await env.DB.prepare("SELECT id FROM users WHERE username_normalized=? LIMIT 1").bind(v).first();
+  if(user)return {available:false,valid:true,message:"This username is already in use. Choose another."};
+  const reserved=await env.DB.prepare("SELECT id FROM school_registration_requests WHERE username_normalized=? AND status IN ('pending','reviewing','approved') LIMIT 1").bind(v).first();
+  if(reserved)return {available:false,valid:true,message:"This username is reserved by another school registration."};
+ }
+ // Contact email addresses may be reused by multiple school registrations.
+ // Email uniqueness is enforced only when an actual login account is provisioned.
  return {available:true,valid:true,message:kind==="email"?"Email is available.":"Username is available."};
 }
 export async function onRequestGet({request,env}){
@@ -41,7 +44,6 @@ export async function onRequestPost({request,env}){
  if(name.length<2||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!phone||school.length<2||!county||!usernamePattern.test(username)||!curriculum||!institutionType||!ownership||!["day","boarding","mixed"].includes(schoolType)||!levels.length||!planId||b.terms_accepted!==true)return json({ok:false,error:"Complete all required school details, select at least one school level, choose a plan, and accept the displayed terms."},400);
  try{
   const userNameCheck=await availability(env,"username",username);if(!userNameCheck.available)return json({ok:false,error:userNameCheck.message,field:"username"},409);
-  const emailCheck=await availability(env,"email",email);if(!emailCheck.available)return json({ok:false,error:emailCheck.message,field:"email"},409);
   const plan=await env.DB.prepare("SELECT id,plan_code,name,rate_kes,onboarding_fee_kes,billing_model,capabilities_json,school_levels_json FROM subscription_plans WHERE id=? AND is_active=1").bind(planId).first();
   if(!plan)return json({ok:false,error:"The selected plan is no longer available. Refresh the plans and try again."},409);
   let allowed=[];try{allowed=JSON.parse(plan.capabilities_json||"[]")}catch{}
