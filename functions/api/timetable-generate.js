@@ -3,7 +3,11 @@ const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control
 const id=()=>crypto.randomUUID();
 const timeToMinutes=s=>{const [h,m]=String(s||"").split(":").map(Number);return h*60+m};
 const toTime=n=>String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0");
+function scheduleProfileFor(a){const curriculum=String(a.curriculum||"").toLowerCase(),code=String(a.stage_code||"").toUpperCase(),stage=String(a.grade_name||a.school_level||"").toLowerCase();if(/8-4-4|844/.test(curriculum)){if(/^(STD|STANDARD)[1-8]$/.test(code)||/primary/.test(stage))return "844-primary";if(/^(FORM|F)[1-4]$/.test(code)||/secondary|form/.test(stage))return "844-secondary";}else if(/cbe|cbc|competency/.test(curriculum)){if(/^PP[12]$/.test(code)||/pre.?primary/.test(stage))return "cbe-preprimary";if(/^G[1-6]$/.test(code)||(/primary/.test(stage)&&!/junior|senior/.test(stage)))return "cbe-primary";if(/^G[7-9]$/.test(code)||/junior/.test(stage))return "cbe-junior";if(/^G1[0-2]$/.test(code)||/senior/.test(stage))return "cbe-senior";}return "default";}
+function buildSlots(schedule){const days=schedule.days,start=timeToMinutes(schedule.start_time),end=timeToMinutes(schedule.end_time),duration=schedule.period_minutes,breaks=schedule.breaks,breakAfter=new Map(breaks.map(x=>[x.after_period,x.duration_minutes])),slots=[];let cursor=start,period=0;while(period<20&&cursor+duration<=end){period++;const lessonStart=cursor,lessonEnd=cursor+duration;slots.push({weekday:0,period,start_time:toTime(lessonStart),end_time:toTime(lessonEnd),start:lessonStart,end:lessonEnd});cursor=lessonEnd+(breakAfter.get(period)||0);}if(period<2)throw new Error("The selected stage schedule does not provide at least two lessons.");if(breaks.some(x=>x.after_period>=period))throw new Error("A break is scheduled after the final available lesson in one of the stage schedules.");return days.flatMap(day=>slots.map(slot=>({...slot,weekday:day})));}
+
 async function ensure(db){
+ await db.prepare("CREATE TABLE IF NOT EXISTS timetable_generation_preferences (school_id TEXT NOT NULL, profile_key TEXT NOT NULL, config_json TEXT NOT NULL, updated_by TEXT, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(school_id,profile_key))").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS timetable_generation_runs(id TEXT PRIMARY KEY,school_id TEXT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,academic_year_id TEXT NOT NULL,term_id TEXT,config_json TEXT NOT NULL,created_by TEXT,created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))").run();
  const runCols=await db.prepare("PRAGMA table_info(timetable_generation_runs)").all();
  if(!(runCols.results||[]).some(x=>x.name==="entries_json"))await db.prepare("ALTER TABLE timetable_generation_runs ADD COLUMN entries_json TEXT NOT NULL DEFAULT '[]'").run();
@@ -31,7 +35,7 @@ export async function onRequestPost({request,env}){
   const year=await env.DB.prepare("SELECT id FROM academic_years WHERE id=? AND school_id=?").bind(yearId,schoolId).first();
   if(!year)return json({ok:false,error:"The selected academic year does not belong to this school."},404);
   if(termId&&!await env.DB.prepare("SELECT id FROM terms WHERE id=? AND academic_year_id=? AND school_id=?").bind(termId,yearId,schoolId).first())return json({ok:false,error:"The selected term does not belong to the academic year."},400);
-  const allocationRows=await env.DB.prepare("SELECT ta.staff_id,ta.academic_year_id,ta.term_id,ta.grade_level_id,ta.stream_id,ta.learning_area_id,ta.pathway,sp.user_id,sp.staff_number,u.full_name AS teacher_name,sp.employment_status,la.name AS area_name,la.subject_type,la.is_mandatory,la.weekly_lessons,la.double_lessons_per_week,gl.stage_name AS grade_name,st.name AS stream_name FROM teacher_allocations ta JOIN staff_profiles sp ON sp.id=ta.staff_id AND sp.school_id=ta.school_id LEFT JOIN users u ON u.id=sp.user_id JOIN learning_areas la ON la.id=ta.learning_area_id AND la.school_id=ta.school_id JOIN grade_levels gl ON gl.id=ta.grade_level_id AND gl.school_id=ta.school_id LEFT JOIN streams st ON st.id=ta.stream_id AND st.school_id=ta.school_id WHERE ta.school_id=? AND ta.academic_year_id=? AND (ta.term_id IS NULL OR ta.term_id IS ?) AND sp.employment_status='active' AND gl.is_active=1 AND la.is_active=1 AND la.curriculum=gl.curriculum AND la.stage_code=gl.stage_code AND (la.pathway IS NULL OR trim(la.pathway)='' OR lower(trim(la.pathway)) IN ('all','all pathways') OR lower(replace(trim(la.pathway),'&','and'))=lower(replace(trim(COALESCE(ta.pathway,'')),'&','and'))) ORDER BY gl.stage_order,gl.stage_name,st.name,la.name").bind(schoolId,yearId,termId).all();
+  const allocationRows=await env.DB.prepare("SELECT ta.staff_id,ta.academic_year_id,ta.term_id,ta.grade_level_id,ta.stream_id,ta.learning_area_id,ta.pathway,sp.user_id,sp.staff_number,u.full_name AS teacher_name,sp.employment_status,la.name AS area_name,la.subject_type,la.is_mandatory,la.weekly_lessons,la.double_lessons_per_week,gl.stage_name AS grade_name,gl.curriculum,gl.stage_code,gl.school_level,st.name AS stream_name FROM teacher_allocations ta JOIN staff_profiles sp ON sp.id=ta.staff_id AND sp.school_id=ta.school_id LEFT JOIN users u ON u.id=sp.user_id JOIN learning_areas la ON la.id=ta.learning_area_id AND la.school_id=ta.school_id JOIN grade_levels gl ON gl.id=ta.grade_level_id AND gl.school_id=ta.school_id LEFT JOIN streams st ON st.id=ta.stream_id AND st.school_id=ta.school_id WHERE ta.school_id=? AND ta.academic_year_id=? AND (ta.term_id IS NULL OR ta.term_id IS ?) AND sp.employment_status='active' AND gl.is_active=1 AND la.is_active=1 AND la.curriculum=gl.curriculum AND la.stage_code=gl.stage_code AND (la.pathway IS NULL OR trim(la.pathway)='' OR lower(trim(la.pathway)) IN ('all','all pathways') OR lower(replace(trim(la.pathway),'&','and'))=lower(replace(trim(COALESCE(ta.pathway,'')),'&','and'))) ORDER BY gl.stage_order,gl.stage_name,st.name,la.name").bind(schoolId,yearId,termId).all();
   let allocations=allocationRows.results||[];
   const generationScope=String(b.generation_scope||"school");
   const targetGradeId=String(b.target_grade_level_id||"");
@@ -57,20 +61,13 @@ export async function onRequestPost({request,env}){
     allocations=allocations.flatMap(x=>x.stream_id?[x]:(byGrade.get(x.grade_level_id)||[]).map(streamId=>({...x,stream_id:streamId,stream_name:streams.find(st=>st.id===streamId)?.name||"Stream"})).concat(byGrade.has(x.grade_level_id)?[]:[x]));
    }
   }
+  const preferenceRows=await env.DB.prepare("SELECT profile_key,config_json FROM timetable_generation_preferences WHERE school_id=?").bind(schoolId).all();
+  const savedProfiles=new Map();for(const row of preferenceRows.results||[]){try{savedProfiles.set(row.profile_key,JSON.parse(row.config_json||"{}"))}catch{}}
+  const defaultSchedule={start_time:startTime,end_time:endTime,period_minutes:duration,days,breaks,combined_class_timetable:combinedClassTimetable};
+  const stageSchedules={};
+  const scheduleFor=a=>{const profile=scheduleProfileFor(a),saved=savedProfiles.get(profile)||defaultSchedule,schedule={start_time:String(saved.start_time||defaultSchedule.start_time),end_time:String(saved.end_time||defaultSchedule.end_time),period_minutes:Math.max(25,Math.min(120,Math.floor(Number(saved.period_minutes)||defaultSchedule.period_minutes))),days:(Array.isArray(saved.days)?saved.days:defaultSchedule.days).map(Number).filter(x=>x>=1&&x<=7),breaks:(Array.isArray(saved.breaks)?saved.breaks:defaultSchedule.breaks).map(x=>({after_period:Math.floor(Number(x.after_period)),duration_minutes:Math.floor(Number(x.duration_minutes)),label:String(x.label||"Break")})).filter(x=>x.duration_minutes>0)};if(!schedule.days.length||timeToMinutes(schedule.end_time)<=timeToMinutes(schedule.start_time)||schedule.breaks.length>3||schedule.breaks.some(x=>!Number.isInteger(x.after_period)||x.after_period<1||!Number.isInteger(x.duration_minutes)||x.duration_minutes>90)||new Set(schedule.breaks.map(x=>x.after_period)).size!==schedule.breaks.length)throw new Error("The saved "+profile+" schedule is invalid. Open that schedule profile, correct its times and breaks, and save it.");schedule.breaks.sort((x,y)=>x.after_period-y.after_period);stageSchedules[profile]=schedule;return{profile,schedule};};
   const existingRows=await env.DB.prepare("SELECT grade_level_id,stream_id,staff_id,weekday,start_time,end_time,room FROM timetable_entries WHERE school_id=? AND academic_year_id=? AND (term_id IS ? OR term_id IS NULL)").bind(schoolId,yearId,termId).all();
   const occupied=(existingRows.results||[]).map(x=>({...x,start:timeToMinutes(x.start_time),end:timeToMinutes(x.end_time)}));
-  const closing=timeToMinutes(endTime),breakAfter=new Map(breaks.map(x=>[x.after_period,x.duration_minutes])),slots=[];
-  let cursor=timeToMinutes(startTime),period=0;
-  while(period<20&&cursor+duration<=closing){
-   period++;
-   const lessonStart=cursor,lessonEnd=cursor+duration;
-   slots.push({weekday:0,period,start_time:toTime(lessonStart),end_time:toTime(lessonEnd),start:lessonStart,end:lessonEnd});
-   cursor=lessonEnd+(breakAfter.get(period)||0);
-  }
-  const periods=period;
-  if(periods<2)return json({ok:false,error:"The selected school day does not provide enough time for at least two lessons. Adjust the school start/end time or lesson duration."},400);
-  if(breaks.some(x=>x.after_period>=periods))return json({ok:false,error:"A break is scheduled after the final available lesson. Move it earlier in the school day."},400);
-  const dailySlots=days.flatMap(day=>slots.map(slot=>({...slot,weekday:day})));
   const planned=[],unplaced=[];
   const canUse=(allocation,slot)=>{
    return !occupied.some(x=>{
@@ -78,13 +75,14 @@ export async function onRequestPost({request,env}){
     if(!overlap||Number(x.weekday)!==slot.weekday)return false;
     const sameGrade=x.grade_level_id===allocation.grade_level_id;
     const sameClass=sameGrade&&(x.stream_id===allocation.stream_id||!x.stream_id||!allocation.stream_id);
-    const parallelOptions=blockLessons&&sameGrade&&x.pathway&&allocation.pathway&&x.pathway!==allocation.pathway&&x.stream_id===allocation.stream_id;
+    const parallelOptions=false;
     const sameTeacher=allocation.staff_id&&x.staff_id===allocation.staff_id;
     const explicitParallel=sameGrade&&x.stream_id===allocation.stream_id&&parallelPairs.has([String(x.learning_area_id),String(allocation.learning_area_id)].sort().join("|"));
     return (sameClass&&!parallelOptions&&!explicitParallel)||sameTeacher;
    });
   };
   for(const allocation of allocations){
+   let dailySlots;try{const selected=scheduleFor(allocation);dailySlots=buildSlots(selected.schedule);}catch(error){return json({ok:false,error:error.message||"A stage schedule is invalid."},400)}
    const weekly=Math.max(1,Math.min(14,Math.floor(Number(allocation.weekly_lessons)||3)));
    const doubles=Math.max(0,Math.min(7,Math.floor(Number(allocation.double_lessons_per_week)||0)));
    if(doubles*2>weekly)return json({ok:false,error:"A curriculum learning area has more double lessons than its weekly lesson requirement. Correct the learning-area settings before generating the timetable."},409);
@@ -116,11 +114,11 @@ export async function onRequestPost({request,env}){
    }
   }
   if(unplaced.length)return json({ok:false,generated:0,required:allocations.reduce((sum,x)=>sum+Math.max(1,Math.min(14,Math.floor(Number(x.weekly_lessons)||3))),0),unplaced:unplaced.length,details:unplaced.slice(0,30),error:"The timetable could not fit every curriculum lesson without a class or teacher collision. No timetable entries were saved. Increase available days/periods or review the curriculum lesson requirements and teacher allocations."},409);
-  const runId=id(),config={days,periods_per_day:periods,period_minutes:duration,start_time:startTime,end_time:endTime,breaks,block_lessons:false,generation_scope:generationScope,target_grade_level_id:targetGradeId||null,combined_class_timetable:combinedClassTimetable,parallel_subject_groups:parallelGroups,weekly_requirements:"from_learning_areas"};
+  const runId=id(),config={generation_scope:generationScope,target_grade_level_id:targetGradeId||null,combined_class_timetable:combinedClassTimetable,parallel_subject_groups:parallelGroups,weekly_requirements:"from_learning_areas",stage_schedules:stageSchedules};
   const snapshot=planned.map(x=>({grade_level_id:x.grade_level_id,grade_name:x.grade_name,stream_id:x.stream_id||null,stream_name:x.stream_name||"All streams",learning_area_id:x.learning_area_id,learning_area:x.area_name,staff_id:x.staff_id,teacher:x.teacher_name||x.user_id||x.staff_id,teacher_code:x.staff_number||("T"+String([...new Set(allocations.map(z=>z.staff_id))].indexOf(x.staff_id)+1).padStart(2,"0")),weekday:x.weekday,start_time:x.start_time,end_time:x.end_time,room:x.room||""}));
   const statements=[env.DB.prepare("INSERT INTO timetable_generation_runs(id,school_id,academic_year_id,term_id,config_json,created_by,entries_json) VALUES(?,?,?,?,?,?,?)").bind(runId,schoolId,yearId,termId,JSON.stringify(config),actor.id,JSON.stringify(snapshot))];
   for(const x of planned)statements.push(env.DB.prepare("INSERT INTO timetable_entries(id,school_id,academic_year_id,term_id,grade_level_id,stream_id,learning_area_id,staff_id,weekday,start_time,end_time,room,generated_run_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL,?)").bind(id(),schoolId,yearId,termId,x.grade_level_id,x.stream_id,x.learning_area_id,x.staff_id,x.weekday,x.start_time,x.end_time,runId));
   await env.DB.batch(statements);
-  return json({ok:true,runId,generated:planned.length,periodsPerDay:periods,schoolDayEnds:endTime,classes:new Set(planned.map(x=>x.grade_level_id+":"+(x.stream_id||""))).size,streams:new Set(planned.map(x=>x.stream_id).filter(Boolean)).size,teachers:new Set(planned.map(x=>x.staff_id)).size,message:planned.length+" lesson periods generated from curriculum requirements. Double lessons are consecutive; class and teacher collision checks passed."},201);
+  return json({ok:true,runId,generated:planned.length,periodsPerDay:Math.max(...Object.values(stageSchedules).map(x=>buildSlots(x).length/x.days.length)),stageSchedules:Object.keys(stageSchedules),schoolDayEnds:"stage-specific",classes:new Set(planned.map(x=>x.grade_level_id+":"+(x.stream_id||""))).size,streams:new Set(planned.map(x=>x.stream_id).filter(Boolean)).size,teachers:new Set(planned.map(x=>x.staff_id)).size,message:planned.length+" lesson periods generated from curriculum requirements. Double lessons are consecutive; class and teacher collision checks passed."},201);
  }catch(e){console.error("Automatic timetable generation",e);return json({ok:false,error:"Automatic timetable generation failed. No success was confirmed."},500)}
 }
