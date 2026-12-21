@@ -212,12 +212,70 @@ html,body{width:100%;height:100%;min-height:100%;overflow:hidden}
 .otp-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}.otp-dialog-head h3{margin:0;color:#082c70;font-size:19px}
 .otp-close{border:0;background:#eef3fb;color:#23436f;border-radius:50%;width:34px;height:34px;font-size:20px;cursor:pointer}
 .otp-success{display:flex;gap:10px;padding:11px 13px;margin:0 0 14px;border:1px solid #bfe8d0;background:#effbf4;color:#17633a;border-radius:11px;font-size:13px;line-height:1.4}.otp-success strong{display:block}
-</style></head><body>
+</style>
+<style>
+/* Full Navstar public landing experience; the secure sign-in remains the first point of entry. */
+html,body{height:auto!important;min-height:100%!important;overflow-x:hidden!important;overflow-y:auto!important}
+.page{height:auto!important;min-height:100vh!important;overflow:visible!important}
+.topline{position:relative!important;z-index:5!important;min-height:76px!important;padding:15px clamp(18px,5vw,76px)!important;align-items:center!important;background:rgba(4,35,99,.48)!important;backdrop-filter:blur(12px)}
+.corner-brand strong{font-size:clamp(20px,2vw,28px)!important}.corner-brand span{font-size:11px!important}
+.top-right-promise{font-size:clamp(13px,1.3vw,18px)!important}
+.main{min-height:calc(100vh - 76px)!important;height:auto!important;display:flex!important;justify-content:center!important;align-items:center!important;padding:46px 20px 58px!important;background:linear-gradient(115deg,rgba(2,37,105,.20),rgba(4,90,188,.08))}
+.card{scroll-margin-top:20px}
+.landing-section{padding:clamp(54px,7vw,92px) 22px}
+.landing-wrap{width:min(1160px,100%);margin:0 auto}
+.about-section{background:#fff;color:#18345f}
+.about-grid{display:grid;grid-template-columns:.8fr 1.2fr;gap:clamp(28px,6vw,90px);align-items:start}
+.section-kicker{display:inline-block;color:#1260cf;font-size:12px;font-weight:900;letter-spacing:.13em;text-transform:uppercase;margin-bottom:13px}
+.landing-section h2,.landing-contact h2{font-size:clamp(27px,3.2vw,43px);line-height:1.12;letter-spacing:-.035em;color:#092b68;margin:0 0 17px}
+.landing-section p,.landing-contact p{font-size:15px;line-height:1.8;color:#526783;margin:0 0 13px}
+.about-grid .lead{font-size:18px;line-height:1.75;color:#213f70;font-weight:600}
+.modules-section{background:#f3f7fd}
+.section-heading{text-align:center;max-width:720px;margin:0 auto 38px}
+.section-heading>p{max-width:620px;margin:0 auto}
+.service-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:17px}
+.service-card{background:#fff;border:1px solid #e1eaf6;border-radius:18px;padding:24px 21px;box-shadow:0 9px 26px rgba(16,55,112,.055);min-height:220px;transition:transform .2s,box-shadow .2s}
+.service-card:hover{transform:translateY(-4px);box-shadow:0 15px 32px rgba(16,55,112,.10)}
+.service-icon{display:grid;place-items:center;width:43px;height:43px;border-radius:13px;background:#eaf2ff;color:#075be8;font-size:23px;font-weight:800;margin-bottom:18px}
+.service-card h3{font-size:17px;color:#0a2e6d;margin:0 0 9px}
+.service-card p{font-size:13px;line-height:1.7;margin:0}
+.curriculum-section{background:linear-gradient(120deg,#082e76,#0757b8);color:#fff}
+.curriculum-section h2{color:#fff}.curriculum-section p{color:#e0ebff}
+.curriculum-section .section-kicker{color:#a8d2ff}
+.curriculum-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:65px;align-items:center}
+.curriculum-panels{display:grid;gap:12px}
+.curriculum-panel{display:grid;grid-template-columns:1fr auto;gap:4px 16px;padding:18px 20px;border:1px solid #ffffff3b;border-radius:14px;background:#ffffff12;backdrop-filter:blur(8px)}
+.curriculum-panel strong{font-size:16px}.curriculum-panel span{font-weight:850;color:#bfe0ff}.curriculum-panel small{grid-column:1/-1;color:#d8e7ff;font-size:12px}
+.audiences-section{background:#fff}
+.audience-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.audience-grid>div{padding:22px;border-left:3px solid #0b69df;background:#f7faff;border-radius:0 13px 13px 0}
+.audience-grid b{font-size:16px;color:#0a2e6d}.audience-grid p{font-size:13px;margin:8px 0 0}
+.process-section{background:#f3f7fd}
+.process-grid{display:grid;grid-template-columns:1fr 1fr;gap:65px;align-items:start}
+.steps{list-style:none;counter-reset:steps;padding:0;margin:0;display:grid;gap:14px}
+.steps li{counter-increment:steps;position:relative;padding:18px 18px 18px 66px;background:#fff;border:1px solid #e0e9f5;border-radius:14px}
+.steps li:before{content:counter(steps);position:absolute;left:18px;top:17px;width:32px;height:32px;display:grid;place-items:center;background:#e8f1ff;color:#075be8;border-radius:50%;font-weight:900}
+.steps b,.steps span{display:block}.steps b{color:#0a2e6d;margin-bottom:5px}.steps span{font-size:13px;color:#5b6e89;line-height:1.55}
+.landing-contact{padding:60px 22px;background:#071f50;color:#fff}
+.contact-inner{display:flex;align-items:center;justify-content:space-between;gap:30px}
+.landing-contact h2{color:#fff;margin-bottom:10px}.landing-contact p{color:#d4e1f8;margin:0}
+.landing-contact .section-kicker{color:#9bcaff}
+.contact-actions{display:flex;flex-direction:column;gap:12px;align-items:flex-start}
+.contact-actions a{color:#fff;text-decoration:none;font-weight:700;font-size:14px}
+.contact-actions a:hover{text-decoration:underline}
+.contact-actions .contact-login{background:linear-gradient(110deg,#075be8,#07939b);padding:13px 20px;border-radius:999px;margin-top:5px}
+.footer{min-height:66px!important;padding:16px 20px!important;background:#04183f!important}
+.footer-main-site-link{flex:0 0 auto!important;width:auto!important;margin:0!important}
+@media(max-width:900px){.service-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.audience-grid{grid-template-columns:repeat(2,1fr)}.curriculum-grid,.process-grid{grid-template-columns:1fr;gap:30px}.about-grid{grid-template-columns:1fr;gap:15px}}
+@media(max-width:620px){.topline{min-height:62px!important;padding:10px 16px!important}.top-right-promise{display:none!important}.main{min-height:auto!important;padding:32px 14px 42px!important}.landing-section{padding:52px 17px}.service-grid{grid-template-columns:1fr}.service-card{min-height:0}.audience-grid{grid-template-columns:1fr}.contact-inner{display:block}.contact-actions{margin-top:24px}.footer{flex-direction:column!important;gap:9px!important}.footer span{white-space:normal!important}}
+</style>
+
+</head><body>
 <div class="page">
 <div class="topline"><div class="corner-brand"><strong>Navstar Analytics</strong><span>Empowering Schools with Smart Data</span></div><div class="top-right-promise">Smart Analytics… Better Education…</div></div>
 <main class="main">
 <aside class="leftcopy"><h2>Analytics • Innovation • Impact</h2><p>Empowering Schools with Smart Data</p></aside>
-<section class="card" aria-label="Navstar sign in">
+<section class="card" id="login" aria-label="Navstar sign in">
 <div class="brand"><div class="mark" id="sideMark"><img src="/api/branding/logo" alt="Navstar Analytics logo" onerror="this.style.display='none'"></div><div class="mobileMarkHidden" id="mobileMark"></div><b id="brandName" hidden>Navstar Analytics</b></div><div class="brand-promise"><strong>Analytics • Innovation • Impact</strong><span>Empowering Schools with Smart Data</span></div>
 <p id="brandTagline" hidden></p><h2 id="heading">Welcome Back</h2><p class="intro" id="intro">Sign in to your account</p>
 <form id="usernameForm"><div class="field"><label for="username">Username</label><input id="username" autocomplete="username" placeholder="Enter your username" required maxlength="32"></div><button class="submit" id="lookupButton" type="submit">Validate Username →</button><button class="back" id="forgotUsername" type="button">Forgot username?</button></form>
@@ -229,7 +287,37 @@ html,body{width:100%;height:100%;min-height:100%;overflow:hidden}
 </section>
 
 </main>
-<footer class="footer"><a class="main-site-link footer-main-site-link" href="/index.html" aria-label="Return to the Navstar ERP introduction website">← Back to Main Website</a><span class="footer-credit">Engineered, maintained &amp; powered by <strong>Navstar Digital Hub</strong></span><span>Help Desk: <a href="tel:+254797688576">+254 797 688 576</a></span><span>WhatsApp: <a href="https://wa.me/254797688576" target="_blank" rel="noopener">+254 797 688 576</a></span><span>Email: <a href="mailto:navstaranalytics@gmail.com">navstaranalytics@gmail.com</a></span></footer>
+
+<section class="landing-section about-section" id="about">
+  <div class="landing-wrap about-grid">
+    <div><span class="section-kicker">Meet Navstar Analytics</span><h2>One intelligent workspace for the whole school.</h2></div>
+    <div><p class="lead">Navstar ERP is an integrated school management and education analytics platform designed to help schools organise their operations, strengthen teaching and learning, and make confident decisions using reliable information.</p><p>It connects school leadership, teachers, finance teams, learners and parents through role-based workspaces—bringing everyday administration and academic insight together instead of scattering them across disconnected records and spreadsheets.</p></div>
+  </div>
+</section>
+<section class="landing-section modules-section" id="services">
+  <div class="landing-wrap"><div class="section-heading"><span class="section-kicker">What Navstar does</span><h2>Services and capabilities, connected in one platform</h2><p>Practical tools for the daily work of running a school and improving learner outcomes.</p></div>
+    <div class="service-grid">
+      <article class="service-card"><span class="service-icon">▦</span><h3>School administration</h3><p>Manage school profiles, admissions, learner records, staff information, classes, streams, attendance, timetables and daily workflows.</p></article>
+      <article class="service-card"><span class="service-icon">✎</span><h3>Curriculum and learning</h3><p>Organise learning areas, teacher allocation, workloads, grade teachers and curriculum structures for the levels enabled for each school.</p></article>
+      <article class="service-card"><span class="service-icon">◎</span><h3>Assessment and results</h3><p>Record assessments, marks and competency evidence; follow learner progress and prepare clear, professional reports.</p></article>
+      <article class="service-card"><span class="service-icon">▥</span><h3>Analytics and insights</h3><p>Understand performance trends, strengths, learning gaps and school-wide patterns through dashboards and evidence-led reports.</p></article>
+      <article class="service-card"><span class="service-icon">₦</span><h3>Finance and payments</h3><p>Support fee accounts, invoices, receipts, financial records and configured payment workflows, including M-Pesa integration.</p></article>
+      <article class="service-card"><span class="service-icon">♧</span><h3>School and family portals</h3><p>Give authorised school users, teachers, parents and learners access to relevant information through their own secure experiences.</p></article>
+      <article class="service-card"><span class="service-icon">⚙</span><h3>Central school oversight</h3><p>Provide platform-level administration for school onboarding, access, subscriptions, configuration and service monitoring.</p></article>
+      <article class="service-card"><span class="service-icon">▣</span><h3>Secure records and continuity</h3><p>Keep structured school information organised, support document storage and maintain backup processes for operational continuity.</p></article>
+    </div>
+  </div>
+</section>
+<section class="landing-section curriculum-section" id="curriculum">
+  <div class="landing-wrap curriculum-grid"><div><span class="section-kicker">Designed for the Kenyan school context</span><h2>Curriculum-aware, from early years to senior school.</h2><p>Navstar supports schools according to the curriculum and levels assigned to them. The platform is focused on the Competency-Based Education journey while retaining 8-4-4 access for schools that are authorised to use it.</p></div>
+    <div class="curriculum-panels"><div class="curriculum-panel"><strong>Pre-primary</strong><span>PP1 · PP2</span><small>Early learning and foundational development</small></div><div class="curriculum-panel"><strong>CBE</strong><span>Grades 1–12</span><small>Primary, junior and senior school learning pathways</small></div><div class="curriculum-panel"><strong>8-4-4</strong><span>Enabled schools</span><small>Existing classes, forms and records remain supported where assigned</small></div></div>
+  </div>
+</section>
+<section class="landing-section audiences-section" id="who-we-serve"><div class="landing-wrap"><div class="section-heading"><span class="section-kicker">A connected school community</span><h2>Useful to every authorised role</h2></div><div class="audience-grid"><div><b>School leaders</b><p>See operations, performance, staffing and school-wide progress.</p></div><div><b>Teachers</b><p>Manage allocated learning areas, attendance, assessments and learner progress.</p></div><div><b>Finance teams</b><p>Keep fee information, transactions, invoices and receipts organised.</p></div><div><b>Parents and learners</b><p>Access the information and updates made available through their portals.</p></div></div></div></section>
+<section class="landing-section process-section" id="getting-started"><div class="landing-wrap process-grid"><div><span class="section-kicker">Getting started</span><h2>A clear path into your school's digital workspace.</h2><p>Navstar access is configured for each participating school. The platform administrator sets up the school and its authorised curriculum, levels and access. School users then sign in with their assigned usernames.</p></div><ol class="steps"><li><b>School onboarding</b><span>School profile, configuration and subscription are set up.</span></li><li><b>Accounts and permissions</b><span>Authorised users receive role-appropriate access.</span></li><li><b>Everyday school work</b><span>Teams manage records, learning, assessment and operations.</span></li><li><b>Review and improve</b><span>Dashboards and reports help teams act on meaningful information.</span></li></ol></div></section>
+<section class="landing-contact" id="contact"><div class="landing-wrap contact-inner"><div><span class="section-kicker">Navstar Analytics</span><h2>Make school information work harder.</h2><p>For platform enquiries, onboarding and support, contact the Navstar team.</p></div><div class="contact-actions"><a href="mailto:navstaranalytics@gmail.com">navstaranalytics@gmail.com</a><a href="tel:+254797688576">+254 797 688 576</a><a class="contact-login" href="#login">Sign in to Navstar →</a></div></div></section>
+
+<footer class="footer"><a class="main-site-link footer-main-site-link" href="#about" aria-label="Explore Navstar Analytics">Explore Navstar</a><span class="footer-credit">Engineered, maintained &amp; powered by <strong>Navstar Digital Hub</strong></span><span>Help Desk: <a href="tel:+254797688576">+254 797 688 576</a></span><span>WhatsApp: <a href="https://wa.me/254797688576" target="_blank" rel="noopener">+254 797 688 576</a></span><span>Email: <a href="mailto:navstaranalytics@gmail.com">navstaranalytics@gmail.com</a></span></footer>
 </div>
 <div class="otp-overlay" id="otpOverlay" role="dialog" aria-modal="true" aria-labelledby="otpDialogTitle"><section class="otp-dialog"><div class="otp-dialog-head"><h3 id="otpDialogTitle">Verify your email</h3><button class="otp-close" id="otpClose" type="button" aria-label="Close">×</button></div><div class="otp-success"><span aria-hidden="true">✓</span><span><strong>Email sent successfully</strong><span id="otpSuccessText">A 6-digit code has been sent. Check your inbox.</span></span></div><div id="otpDialogBody"></div></section></div>
 <script>
