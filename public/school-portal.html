@@ -1091,13 +1091,14 @@ async function loadTimetableArchive(){
     if(!selected.length){message("autoTimetableNotice","No saved lessons are allocated to this teacher.",true);return}
     const teacherName=teacher.options[teacher.selectedIndex]?.text||selected[0].teacher||"Teacher";
     const dayNames={1:"Monday",2:"Tuesday",3:"Wednesday",4:"Thursday",5:"Friday",6:"Saturday",7:"Sunday"};
-    const gradeNames=new Map(gradeRecords.map(x=>[String(x.id),schoolGradeLabel(x)]));
+    const gradeNames=new Map(gradeRecords.map(x=>[String(x.id),String(x.stage_name||x.stage_code||"Class")]));
     const streamNames=new Map(streamRecords.map(x=>[String(x.id),String(x.name||x.stream_name||"")]));
+    const areaRecords=Array.isArray(timetableRefs?.areas)?timetableRefs.areas:[];
     const slotMap=new Map();
     selected.forEach(x=>{const key=String(x.start_time||"")+"|"+String(x.end_time||"");if(!slotMap.has(key))slotMap.set(key,{start:String(x.start_time||""),end:String(x.end_time||"")})});
     const slots=[...slotMap.values()].sort((a,b)=>a.start.localeCompare(b.start)||a.end.localeCompare(b.end));
     const periodByTime=new Map(slots.map((x,i)=>[x.start+"|"+x.end,i+1]));
-    const teacherItems=selected.map(x=>{const gradeName=gradeNames.get(String(x.grade_level_id||""))||x.grade_name||"Class",streamName=streamNames.get(String(x.stream_id||""))||x.stream_name||"";return {...x,period:periodByTime.get(String(x.start_time||"")+"|"+String(x.end_time||"")),learning_area:x.learning_area||x.learning_area_name||"Learning area",teacher_class_label:gradeName+(streamName?" · "+streamName:"")}}).sort((a,b)=>Number(a.weekday)-Number(b.weekday)||String(a.start_time).localeCompare(String(b.start_time)));
+    const teacherItems=selected.map(x=>{const gradeName=gradeNames.get(String(x.grade_level_id||""))||String(x.grade_name||"Class").split(" · ")[0],streamName=streamNames.get(String(x.stream_id||""))||x.stream_name||"",area=areaRecords.find(a=>String(a.id)===String(x.learning_area_id||"")),areaCode=String(x.learning_area_code||x.catalogue_code||x.code||area?.catalogue_code||area?.code||"").trim().toUpperCase()||String(x.learning_area||x.learning_area_name||area?.name||"Learning area").trim().split(/\\s+/).map(w=>w[0]).join("").slice(0,5).toUpperCase();return {...x,period:periodByTime.get(String(x.start_time||"")+"|"+String(x.end_time||"")),learning_area_code:areaCode,teacher_class_label:gradeName+(streamName?" · "+streamName:"")}}).sort((a,b)=>Number(a.weekday)-Number(b.weekday)||String(a.start_time).localeCompare(String(b.start_time)));
     const days=[...new Set(teacherItems.map(x=>Number(x.weekday)))].sort((a,b)=>a-b).map(value=>({value,label:dayNames[value]||"Day"}));
     const periods=slots.map((x,i)=>({number:i+1,start:x.start,end:x.end}));
     const toMinutes=value=>{const [h,m]=String(value||"08:00").split(":").map(Number);return h*60+m};
