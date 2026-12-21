@@ -1135,8 +1135,8 @@ async function loadTimetableArchive(){
     open.disabled=true;const oldLabel=open.textContent;open.textContent="Preparing whole-school timetable…";
     try{
      const result=await window.NavstarPDF.downloadWholeSchoolDaily({schoolName:$("schoolName")?.textContent||"School",academicYearLabel:yearLabel,termLabel,days:dayValues.map(value=>({value,label:weekdayNames[value]})),periods,breaks,classes,items:scopeEntries,popup:previewWindow});
-     const pdfResult=await window.NavstarPDF.downloadTimetableImages(previewWindow,"Navstar-whole-school-daily-timetable",".day-page");previewWindow.close();
-     message("autoTimetableNotice","PDF downloaded successfully: "+pdfResult.filename+" · "+pdfResult.pages+" landscape A4 pages.");
+     const pdfResult=await window.NavstarPDF.downloadTimetableVector(previewWindow,"Navstar-whole-school-daily-timetable","whole-school");previewWindow.close();
+     message("autoTimetableNotice","Selectable PDF downloaded successfully: "+pdfResult.filename+" · "+pdfResult.pages+" landscape A4 pages.");
     }
     catch(error){if(!previewWindow.closed)previewWindow.close();message("autoTimetableNotice",error.message||"The whole-school PDF could not be prepared.",true)}
     finally{open.disabled=false;open.textContent=oldLabel}
@@ -1185,7 +1185,7 @@ async function loadTimetableArchive(){
     const periods=slots.map(x=>({number:x.number,start:x.start,end:x.end})).filter(x=>Number(x.number)>0);
 
     open.disabled=true;const oldLabel=open.textContent;open.textContent="Preparing teacher timetable…";
-    try{const schoolLabel=$("schoolName")?.textContent||"School";await window.NavstarPDF.downloadTimetable({title:"TEACHER "+teacherName.toLocaleUpperCase(),heading:"WEEKLY TEACHING TIMETABLE",schoolName:schoolLabel,classLabel:"TEACHER "+teacherName.toLocaleUpperCase(),teacherName,teacherTimetable:true,days,periods,breaks:teacherBreaks,items:teacherItems,footerNote:"Navstar Systems · Teacher teaching assignments",popup:previewWindow});const pdfResult=await window.NavstarPDF.downloadTimetableImages(previewWindow,"Navstar-teacher-"+teacherName.replace(/[^a-z0-9]+/gi,"-"),"main.page");previewWindow.close();message("autoTimetableNotice","PDF downloaded successfully: "+pdfResult.filename+".");}
+    try{const schoolLabel=$("schoolName")?.textContent||"School";await window.NavstarPDF.downloadTimetable({title:"TEACHER "+teacherName.toLocaleUpperCase(),heading:"WEEKLY TEACHING TIMETABLE",schoolName:schoolLabel,classLabel:"TEACHER "+teacherName.toLocaleUpperCase(),teacherName,teacherTimetable:true,days,periods,breaks:teacherBreaks,items:teacherItems,footerNote:"Navstar Systems · Teacher teaching assignments",popup:previewWindow});const pdfResult=await window.NavstarPDF.downloadTimetableVector(previewWindow,"Navstar-teacher-"+teacherName.replace(/[^a-z0-9]+/gi,"-"));previewWindow.close();message("autoTimetableNotice","Selectable PDF downloaded successfully: "+pdfResult.filename+".");}
     catch(error){message("autoTimetableNotice",error.message||"The teacher timetable could not be prepared.",true)}
     finally{open.disabled=false;open.textContent=oldLabel}
     return;
@@ -1210,8 +1210,8 @@ async function loadTimetableArchive(){
      const schoolLabel=$("schoolName")?.textContent||"School";const streamRecord=streamById.get(String(group.items[0]?.stream_id||"")),streamLabel=streamRecord?.name||group.items[0]?.stream_name||"",termLabel=termById.get(String(group.items[0]?._term||""))?.name||"",classLabel=group.grade+(streamLabel?" - "+streamLabel:"")+(termLabel?" - "+termLabel:""),title=classLabel+" · "+schoolLabel;
      await window.NavstarPDF.downloadTimetable({title,heading:"WEEKLY CLASS TIMETABLE",schoolName:schoolLabel,classLabel,days,periods,breaks,items:group.items,footerNote:"Navstar Systems · Generated "+new Date(group.created).toLocaleString(),pageNumber:groupIndex+1,pageTotal:groupTotal,popup:previewWindow,append:groupIndex++>0});
     }
-    const pdfResult=await window.NavstarPDF.downloadTimetableImages(previewWindow,"Navstar-all-classes-and-streams-timetables","main.page");previewWindow.close();
-    message("autoTimetableNotice","PDF downloaded successfully: "+pdfResult.filename+" · "+pdfResult.pages+" numbered A4 landscape pages.");
+    const pdfResult=await window.NavstarPDF.downloadTimetableVector(previewWindow,"Navstar-all-classes-and-streams-timetables");previewWindow.close();
+    message("autoTimetableNotice","Selectable PDF downloaded successfully: "+pdfResult.filename+" · "+pdfResult.pages+" numbered A4 landscape pages.");
    }catch(error){message("autoTimetableNotice",error.message||"The timetable PDF could not be prepared.",true)}
    finally{open.disabled=false;open.textContent=oldLabel}
   });
