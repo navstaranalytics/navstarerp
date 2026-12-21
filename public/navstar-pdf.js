@@ -53,7 +53,7 @@ async function downloadTimetable(options){
  const cols=[];
  periods.forEach(p=>{cols.push({type:"period",period:p});const br=breaks.find(x=>Number(x.after_period)===Number(p.number));if(br)cols.push({type:"break",item:br})});
  const entriesAt=(day,period)=>items.filter(x=>Number(x.weekday)===Number(day)&&Number(x.period)===Number(period));
- const lessonKey=x=>[x.learning_area_id||x.learning_area||x.learning_area_code||x.code||"",x.staff_id||x.teacher_id||x.teacher_code||x.teacher||"",x.allocation_id||"",x.stream_id||"",x.class_id||""].map(v=>String(v)).join("|");
+ const lessonKey=x=>[x.learning_area_id||x.learning_area||x.learning_area_code||x.code||"",x.staff_id||x.teacher_id||x.teacher_code||x.teacher||""].map(v=>String(v)).join("|");
  const periodColumnIndex=periodNumber=>cols.findIndex(c=>c.type==="period"&&Number(c.period.number)===Number(periodNumber));
  const sameLessons=(left,right)=>left.length>0&&left.length===right.length&&left.every(a=>right.some(b=>lessonKey(a)===lessonKey(b)));
  const cellHtml=(day,p)=>{
