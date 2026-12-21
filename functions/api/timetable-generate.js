@@ -90,7 +90,7 @@ export async function onRequestPost({request,env}){
   const parallelGroups=rawOptionBlocks.map(g=>({left:[...new Set((Array.isArray(g?.left)?g.left:[]).map(String).filter(Boolean))],right:[...new Set((Array.isArray(g?.right)?g.right:[]).map(String).filter(Boolean))]})).filter(g=>g.left.length&&g.right.length);
   const optionAreaIds=[...new Set(parallelGroups.flatMap(g=>[...g.left,...g.right]))];
   if(optionAreaIds.length){
-   const areaRows=await env.DB.prepare("SELECT id,name,subject_type,is_mandatory,is_active FROM learning_areas WHERE school_id=? AND id IN ("+optionAreaIds.map(()=>"?").join(",")+")").bind(schoolId,...optionAreaIds).all();
+   const areaRows=await env.DB.prepare("SELECT id,name,subject_type,is_mandatory,is_active,curriculum,stage_code FROM learning_areas WHERE school_id=? AND id IN ("+optionAreaIds.map(()=>"?").join(",")+")").bind(schoolId,...optionAreaIds).all();
    const areasById=new Map((areaRows.results||[]).map(x=>[String(x.id),x]));
    const unknownAreas=optionAreaIds.filter(id=>!areasById.has(id)||Number(areasById.get(id).is_active)===0);
    if(unknownAreas.length)return json({ok:false,error:"One or more selected learning areas are no longer active in this school. Refresh the learning-area list and select them again."},400);
@@ -104,6 +104,14 @@ export async function onRequestPost({request,env}){
    if(compulsoryAreas.length){
     const names=compulsoryAreas.map(x=>String(x.name||"Learning area")).join(", ");
     return json({ok:false,error:"These selected learning areas are marked compulsory in the school's curriculum settings and cannot be combined as optional blocks: "+names+". Check their Learning Area settings if any are incorrectly classified."},400);
+   }
+   for(const group of parallelGroups){
+    for(const leftId of group.left)for(const rightId of group.right){
+     const left=areasById.get(leftId),right=areasById.get(rightId);
+     if(!left||!right||String(left.curriculum||"").trim().toLowerCase()!==String(right.curriculum||"").trim().toLowerCase()||String(left.stage_code||"").trim().toUpperCase()!==String(right.stage_code||"").trim().toUpperCase()){
+      return json({ok:false,error:"Each simultaneous block must contain optional learning areas from the same curriculum and curriculum stage."},400);
+     }
+    }
    }
   }
   const parallelPairs=new Set(parallelGroups.flatMap(g=>g.left.flatMap(x=>g.right.map(y=>[x,y].sort().join("|")))));
