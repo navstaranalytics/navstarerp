@@ -13,6 +13,9 @@ async function ensure(db){
  if(!(runCols.results||[]).some(x=>x.name==="entries_json"))await db.prepare("ALTER TABLE timetable_generation_runs ADD COLUMN entries_json TEXT NOT NULL DEFAULT '[]'").run();
  const cols=await db.prepare("PRAGMA table_info(timetable_entries)").all();
  if(!(cols.results||[]).some(x=>x.name==="generated_run_id"))await db.prepare("ALTER TABLE timetable_entries ADD COLUMN generated_run_id TEXT").run();
+ if(!(cols.results||[]).some(x=>x.name==="lesson_session_id"))await db.prepare("ALTER TABLE timetable_entries ADD COLUMN lesson_session_id TEXT").run();
+ if(!(cols.results||[]).some(x=>x.name==="lesson_length"))await db.prepare("ALTER TABLE timetable_entries ADD COLUMN lesson_length INTEGER NOT NULL DEFAULT 1").run();
+ if(!(cols.results||[]).some(x=>x.name==="lesson_part"))await db.prepare("ALTER TABLE timetable_entries ADD COLUMN lesson_part INTEGER NOT NULL DEFAULT 1").run();
 }
 export async function onRequestPost({request,env}){
  if(!env.DB)return json({ok:false,error:"Database unavailable."},503);
@@ -150,8 +153,8 @@ export async function onRequestPost({request,env}){
    if(!slotCache.has(profile)){try{const selected=scheduleFor(allocation);slotCache.set(profile,buildSlots(selected.schedule));}catch(error){return json({ok:false,error:error.message||"A stage schedule is invalid."},400)}}
    const key=allocation.grade_level_id+":"+(allocation.stream_id||"")+":"+allocation.learning_area_id;
    dailyLoads.set(key,new Map());
-   for(let n=0;n<doubles;n++)tasks.push({allocation,key,weekly,sessionIndex:n,length:2});
-   for(let n=0;n<weekly-doubles*2;n++)tasks.push({allocation,key,weekly,sessionIndex:doubles+n,length:1});
+   for(let n=0;n<doubles;n++)tasks.push({allocation,key,weekly,sessionIndex:n,length:2,sessionId:id()});
+   for(let n=0;n<weekly-doubles*2;n++)tasks.push({allocation,key,weekly,sessionIndex:doubles+n,length:1,sessionId:id()});
   }
   // Use a bounded backtracking scheduler instead of a one-pass greedy placement.
   // This can move earlier lessons when a later double lesson needs their time slot.
@@ -213,7 +216,7 @@ export async function onRequestPost({request,env}){
      for(const member of bundle.members){
       const dailyLoad=dailyLoads.get(member.key),day=slots[0].weekday;
       loadSnapshots.push({dailyLoad,day,previous:dailyLoad.get(day)||0});dailyLoad.set(day,(dailyLoad.get(day)||0)+bundle.length);
-      for(const slot of slots){const item={...member.allocation,...slot};occupied.push({...item,weekday:item.weekday,start:item.start,end:item.end});groupPlanned.push(item);added.push(item);}
+      for(let slotIndex=0;slotIndex<slots.length;slotIndex++){const slot=slots[slotIndex],item={...member.allocation,...slot,lesson_session_id:member.sessionId,lesson_length:bundle.length,lesson_part:slotIndex+1};occupied.push({...item,weekday:item.weekday,start:item.start,end:item.end});groupPlanned.push(item);added.push(item);}
      }
      for(const slot of slots){const previous=periodLoads.get(slot.period)||0;periodSnapshots.push({period:slot.period,previous});periodLoads.set(slot.period,previous+bundle.members.length);}
      if(placeAll(nextRemaining))return true;
@@ -234,7 +237,7 @@ export async function onRequestPost({request,env}){
   }
   if(unplaced.length)return json({ok:false,generated:0,required:allocations.reduce((sum,x)=>sum+Math.max(1,Math.min(14,Math.floor(Number(x.weekly_lessons)||3))),0),unplaced:unplaced.length,details:unplaced.slice(0,30),error:"The timetable could not fit every curriculum lesson into the available class periods. No timetable entries were saved. Review the stage schedules, weekly lesson counts and double-lesson requirements, or add teaching days/periods."},409);
   const runId=id(),config={generation_scope:generationScope,target_grade_level_id:targetGradeId||null,combined_class_timetable:combinedClassTimetable,parallel_subject_groups:parallelGroups,weekly_requirements:"from_learning_areas",stage_schedules:stageSchedules};
-  const snapshot=planned.map(x=>({grade_level_id:x.grade_level_id,grade_name:x.grade_name,stream_id:x.stream_id||null,stream_name:x.stream_name||"All streams",schedule_profile:scheduleProfileFor(x),period:x.period,learning_area_id:x.learning_area_id,learning_area:x.area_name,staff_id:x.staff_id,teacher:x.teacher_name||x.user_id||x.staff_id||"Unassigned",teacher_code:x.staff_number||(x.staff_id?("T"+String([...new Set(allocations.map(z=>z.staff_id).filter(Boolean))].indexOf(x.staff_id)+1).padStart(2,"0")):""),weekday:x.weekday,start_time:x.start_time,end_time:x.end_time,room:x.room||""}));
+  const snapshot=planned.map(x=>({grade_level_id:x.grade_level_id,grade_name:x.grade_name,stream_id:x.stream_id||null,stream_name:x.stream_name||"All streams",schedule_profile:scheduleProfileFor(x),period:x.period,learning_area_id:x.learning_area_id,learning_area:x.area_name,staff_id:x.staff_id,teacher:x.teacher_name||x.user_id||x.staff_id||"Unassigned",teacher_code:x.staff_number||(x.staff_id?("T"+String([...new Set(allocations.map(z=>z.staff_id).filter(Boolean))].indexOf(x.staff_id)+1).padStart(2,"0")):""),lesson_session_id:x.lesson_session_id,lesson_length:x.lesson_length||1,lesson_part:x.lesson_part||1,weekday:x.weekday,start_time:x.start_time,end_time:x.end_time,room:x.room||""}));
   const statements=[];
   if(generationScope==="school"){
    statements.push(env.DB.prepare("DELETE FROM timetable_entries WHERE school_id=? AND academic_year_id=? AND (term_id IS ? OR term_id IS NULL)").bind(schoolId,yearId,termId));
@@ -244,7 +247,7 @@ export async function onRequestPost({request,env}){
    for(const run of scopedRuns){const remaining=run.entries.filter(entry=>String(entry.grade_level_id)!==String(targetGradeId));if(remaining.length)statements.push(env.DB.prepare("UPDATE timetable_generation_runs SET entries_json=? WHERE id=? AND school_id=?").bind(JSON.stringify(remaining),run.id,schoolId));else statements.push(env.DB.prepare("DELETE FROM timetable_generation_runs WHERE id=? AND school_id=?").bind(run.id,schoolId));}
   }
   statements.push(env.DB.prepare("INSERT INTO timetable_generation_runs(id,school_id,academic_year_id,term_id,config_json,created_by,entries_json) VALUES(?,?,?,?,?,?,?)").bind(runId,schoolId,yearId,termId,JSON.stringify(config),actor.id,JSON.stringify(snapshot)));
-  for(const x of planned)statements.push(env.DB.prepare("INSERT INTO timetable_entries(id,school_id,academic_year_id,term_id,grade_level_id,stream_id,learning_area_id,staff_id,weekday,start_time,end_time,room,generated_run_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL,?)").bind(id(),schoolId,yearId,termId,x.grade_level_id,x.stream_id,x.learning_area_id,x.staff_id,x.weekday,x.start_time,x.end_time,runId));
+  for(const x of planned)statements.push(env.DB.prepare("INSERT INTO timetable_entries(id,school_id,academic_year_id,term_id,grade_level_id,stream_id,learning_area_id,staff_id,weekday,start_time,end_time,room,generated_run_id,lesson_session_id,lesson_length,lesson_part) VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL,?,?,?,?)").bind(id(),schoolId,yearId,termId,x.grade_level_id,x.stream_id,x.learning_area_id,x.staff_id,x.weekday,x.start_time,x.end_time,runId,x.lesson_session_id,x.lesson_length||1,x.lesson_part||1));
   await env.DB.batch(statements);
   return json({ok:true,runId,generated:planned.length,periodsPerDay:Math.max(...Object.values(stageSchedules).map(x=>buildSlots(x).length/x.days.length)),stageSchedules:Object.keys(stageSchedules),schoolDayEnds:"stage-specific",classes:new Set(planned.map(x=>x.grade_level_id+":"+(x.stream_id||""))).size,streams:new Set(planned.map(x=>x.stream_id).filter(Boolean)).size,teachers:new Set(planned.map(x=>x.staff_id).filter(Boolean)).size,message:planned.length+" lesson periods generated from the school curriculum. The selected timetable has been replaced; allocated-teacher and class collision checks passed."},201);
  }catch(e){console.error("Automatic timetable generation",e);return json({ok:false,error:"Automatic timetable generation failed. No success was confirmed."},500)}

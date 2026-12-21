@@ -55,9 +55,9 @@ async function downloadTimetable(options){
  (breaksByPeriod.get(0)||[]).forEach(item=>cols.push({type:"break",item}));
  periods.forEach(p=>{cols.push({type:"period",period:p});(breaksByPeriod.get(Number(p.number))||[]).forEach(item=>cols.push({type:"break",item}))});
  const entriesAt=(day,period)=>items.filter(x=>Number(x.weekday)===Number(day)&&Number(x.period)===Number(period));
- const lessonKey=x=>[x.learning_area_id||x.learning_area||x.learning_area_code||x.code||"",x.staff_id||x.teacher_id||x.teacher_code||x.teacher||""].map(v=>String(v)).join("|");
+ const lessonKey=x=>String(x.lesson_session_id||"");
  const periodColumnIndex=periodNumber=>cols.findIndex(c=>c.type==="period"&&Number(c.period.number)===Number(periodNumber));
- const sameLessons=(left,right)=>left.length>0&&left.length===right.length&&left.every(a=>right.some(b=>lessonKey(a)===lessonKey(b)));
+ const sameLessons=(left,right)=>left.length>0&&left.length===right.length&&left.every(a=>!!lessonKey(a)&&right.some(b=>lessonKey(a)===lessonKey(b)));
  const cellHtml=(day,p)=>{
   const entries=entriesAt(day,p.number),previous=entriesAt(day,Number(p.number)-1),next=entriesAt(day,Number(p.number)+1);
   const prevColumn=periodColumnIndex(Number(p.number)-1),thisColumn=periodColumnIndex(p.number),nextColumn=periodColumnIndex(Number(p.number)+1);
