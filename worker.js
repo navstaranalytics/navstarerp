@@ -1,5 +1,6 @@
 import { onRequestGet as supportGet, onRequestPost as supportPost } from "./functions/api/support.js";
 import { onRequestGet as publicRequestsGet, onRequestPost as publicRequestsPost, onRequestPatch as publicRequestsPatch } from "./functions/api/public-requests.js";
+import { onRequestGet as schoolRegistrationGet, onRequestPost as schoolRegistrationPost, onRequestPatch as schoolRegistrationPatch } from "./functions/api/school-registration.js";
 import { onRequestPost as supportUpgradePost } from "./functions/api/support-upgrade.js";
 import { onRequestPost as learnerGuardiansPost } from "./functions/api/learner-guardians.js";
 import { onRequestPost as subscriptionPreferencePost } from "./functions/api/school-subscription-preference.js";
@@ -209,6 +210,12 @@ export default {
       if (request.method === "GET") return publicRequestsGet({ request, env });
       if (request.method === "POST") return publicRequestsPost({ request, env });
       if (request.method === "PATCH") return publicRequestsPatch({ request, env });
+      return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST, PATCH" } });
+    }
+    if (route === "/api/school-registration") {
+      if (request.method === "GET") return schoolRegistrationGet({ request, env });
+      if (request.method === "POST") return schoolRegistrationPost({ request, env });
+      if (request.method === "PATCH") return schoolRegistrationPatch({ request, env });
       return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST, PATCH" } });
     }
     if (route === "/api/support") {
