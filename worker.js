@@ -14,6 +14,7 @@ import { onRequestPost as bulkEnrollmentImportPost } from "./functions/api/bulk-
 import { onRequestPost as bulkLearnerAreasPost } from "./functions/api/bulk-learner-learning-areas.js";
 import { onRequestPost as timetableGeneratePost } from "./functions/api/timetable-generate.js";
 import { onRequestPost as assessmentMarksBulkPost } from "./functions/api/assessment-marks-bulk.js";
+import { onRequestGet as assessmentMarksApprovalGet, onRequestPost as assessmentMarksApprovalPost } from "./functions/api/assessment-marks-approval.js";
 import { onRequestGet as teacherMarkingScopeGet } from "./functions/api/teacher-marking-scope.js";
 import { onRequestPost as assessmentMarkDeletePost } from "./functions/api/assessment-mark-delete.js";
 import { onRequestGet as assessmentDeadlineExtensionsGet, onRequestPost as assessmentDeadlineExtensionsPost, onRequestPatch as assessmentDeadlineExtensionsPatch } from "./functions/api/assessment-deadline-extensions.js";
@@ -183,6 +184,11 @@ export default {
       return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST" } });
     }
     if (route === "/api/assessment-marks/bulk") { if(request.method!=="POST")return new Response("Method not allowed",{status:405,headers:{Allow:"POST"}});return assessmentMarksBulkPost({request,env}); }
+    if (route === "/api/assessment-marks/approval") {
+      if (request.method === "GET") return assessmentMarksApprovalGet({ request, env });
+      if (request.method === "POST") return assessmentMarksApprovalPost({ request, env });
+      return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST" } });
+    }
     if (route === "/api/teacher-marking-scope") { if(request.method!=="GET")return new Response("Method not allowed",{status:405,headers:{Allow:"GET"}});return teacherMarkingScopeGet({request,env}); }
     if (route === "/api/assessment-marks/delete") { if(request.method!=="POST")return new Response("Method not allowed",{status:405,headers:{Allow:"POST"}});return assessmentMarkDeletePost({request,env}); }
     if (route === "/api/assessment-deadline-extensions") {
