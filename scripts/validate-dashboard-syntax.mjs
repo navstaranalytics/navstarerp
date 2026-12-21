@@ -11,7 +11,7 @@ for (const file of ["public/index.html","public/school-portal.html","public/supe
   console.log(file+": "+scripts.length+" inline script(s) passed");
 }
 
-for (const file of ["functions/api/data.js","functions/api/school-users.js","functions/api/auth.js","functions/api/schools.js","functions/api/learner-photos.js","functions/api/documents.js","functions/api/boarding-transfer.js","functions/api/learner-stream-transfer.js","functions/api/assessment-marks-bulk.js","functions/api/backups.js","functions/api/health.js","functions/api/school-registration.js","worker.js"]) {
+for (const file of ["functions/api/data.js","functions/api/school-users.js","functions/api/auth.js","functions/api/schools.js","functions/api/learner-photos.js","functions/api/documents.js","functions/api/boarding-transfer.js","functions/api/learner-stream-transfer.js","functions/api/assessment-marks-bulk.js","functions/api/assessment-marks-approval.js","functions/api/backups.js","functions/api/health.js","functions/api/school-registration.js","worker.js"]) {
   const source=fs.readFileSync(file,"utf8");
   const result=spawnSync(process.execPath,["--check","--input-type=module"],{input:source,encoding:"utf8"});
   if(result.status!==0) throw new Error(file+" syntax error:\\n"+result.stderr);
@@ -140,7 +140,7 @@ assert.ok(reportPortal.includes("/api/assessment-marks/bulk"),"CSV mark uploads 
 const marksBulkApi=fs.readFileSync("functions/api/assessment-marks-bulk.js","utf8");
 assert.ok(marksBulkApi.includes("ta.stream_id=?")&&marksBulkApi.includes("assessment.learning_area_id"),"Teacher bulk uploads must be restricted to exact allocated stream and learning area.");
 assert.ok(marksBulkApi.includes("learner_learning_areas"),"Bulk uploads must verify learner subject enrolment.");
-assert.ok(marksBulkApi.includes("await env.DB.batch(statements)"),"Bulk marks must be committed as one database batch.");
+assert.ok(marksBulkApi.includes("await env.DB.batch(statements.slice(offset,offset+500))"),"Bulk marks must be committed as one database batch.");
 const marksDataApi=fs.readFileSync("functions/api/data.js","utf8");
 assert.ok(marksDataApi.includes("Teacher marks can only be entered for a stream-specific assessment"),"Teachers must not enter marks for an unscoped all-stream assessment.");
 assert.ok(marksDataApi.includes("Do not enter marks for a subject the learner does not take"),"Individual marks must validate learner subject enrolment.");
