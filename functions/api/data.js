@@ -863,7 +863,7 @@ export async function onRequestPost({request,env}){
     if(deadlinePassed&&!canOverride)return json({ok:false,error:"The mark submission deadline has passed. Contact the School Administrator for an authorised override."},403);
     if(deadlinePassed&&canOverride)await audit(env.DB,a.user,schoolId,"assessment.deadline.override","assessment",values.assessment_id);
     if(values.score!==undefined&&values.score!==null&&(Number(values.score)<0||Number(values.score)>Number(assessment.max_score)))return json({ok:false,error:"Score must be between zero and the assessment maximum."},400);
-    const enrolled=await env.DB.prepare("SELECT 1 FROM learner_enrollments le JOIN learners l ON l.id=le.learner_id AND l.school_id=le.school_id WHERE le.learner_id=? AND le.school_id=? AND le.academic_year_id=? AND le.grade_level_id=? AND (? IS NULL OR le.stream_id=?) AND le.status='active' AND (? IS NULL OR l.pathway=?)").bind(values.learner_id,schoolId,assessment.academic_year_id,assessment.grade_level_id,assessment.stream_id,assessment.stream_id,assessment.pathway,assessment.pathway).first();
+    const enrolled=await env.DB.prepare("SELECT 1 FROM learner_enrollments le JOIN learners l ON l.id=le.learner_id AND l.school_id=le.school_id WHERE le.learner_id=? AND le.school_id=? AND le.academic_year_id=? AND le.grade_level_id=? AND (? IS NULL OR le.stream_id=?) AND le.status='active' AND (? IS NULL OR l.pathway=?)").bind(values.learner_id,schoolId,assessment.academic_year_id,assessment.grade_level_id,assessment.stream_id||null,assessment.stream_id||null,assessment.pathway||null,assessment.pathway||null).first();
     if(!enrolled)return json({ok:false,error:"The learner is not actively enrolled in the assessment class or pathway."},400);
   }
 
