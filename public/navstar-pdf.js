@@ -143,7 +143,7 @@ async function downloadWholeSchoolDaily(options){
   periods.forEach(period=>{
    const cells=classes.map(cls=>{
     const found=items.filter(item=>Number(item.weekday)===Number(day.value)&&Number(item.period)===Number(period.number)&&String(item._class_key||"")===String(cls.key));
-    const lessons=found.map(item=>'<div class="lesson"><b>'+escHtml(item.learning_area_code||item.code||item.learning_area||"Learning area")+'</b><small>'+escHtml(item.teacher||item.teacher_name||"Unassigned")+'</small></div>').join("");
+    const lessons=found.map(item=>'<div class="lesson"><b>'+escHtml(item.learning_area_code||item.code||item.learning_area||"Learning area")+'</b><small>'+escHtml(item.teacher_code||item.teacher||item.teacher_name||"Unassigned")+'</small></div>').join("");
     return '<td class="lesson-cell">'+(lessons||'<span class="empty-slot">—</span>')+'</td>';
    }).join("");
    rows.push('<tr class="period-row"><th><b>'+escHtml(period.number)+'</b><small>'+escHtml(period.start)+'–'+escHtml(period.end)+'</small></th>'+cells+'</tr>');
