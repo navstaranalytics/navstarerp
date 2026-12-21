@@ -35,7 +35,8 @@ export async function onRequestPost({request,env}){
   let allocations=allocationRows.results||[];
   if(!allocations.length)return json({ok:false,error:"No active teacher allocations were found for this academic year and term. Set up teacher allocations first."},409);
   const parallelGroups=(Array.isArray(b.parallel_subject_groups)?b.parallel_subject_groups:[]).map(g=>[...new Set((Array.isArray(g)?g:[]).map(String))]).filter(g=>g.length>=2);
-  const parallelPairs=new Set(parallelGroups.flatMap(g=>g.flatMap((x,i)=>g.slice(i+1).map(y=>[x,y].sort().join("|")))));\n  const combinedClassTimetable=b.combined_class_timetable===true||b.combined_class_timetable===1||b.combined_class_timetable==="1";
+  const parallelPairs=new Set(parallelGroups.flatMap(g=>g.flatMap((x,i)=>g.slice(i+1).map(y=>[x,y].sort().join("|")))));
+  const combinedClassTimetable=b.combined_class_timetable===true||b.combined_class_timetable===1||b.combined_class_timetable==="1";
   if(!combinedClassTimetable){
    const gradeIds=[...new Set(allocations.filter(x=>!x.stream_id).map(x=>x.grade_level_id))];
    if(gradeIds.length){
