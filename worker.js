@@ -14,6 +14,8 @@ import { onRequestPost as bulkEnrollmentImportPost } from "./functions/api/bulk-
 import { onRequestPost as bulkLearnerAreasPost } from "./functions/api/bulk-learner-learning-areas.js";
 import { onRequestPost as timetableGeneratePost } from "./functions/api/timetable-generate.js";
 import { onRequestPost as assessmentMarksBulkPost } from "./functions/api/assessment-marks-bulk.js";
+import { onRequestGet as teacherMarkingScopeGet } from "./functions/api/teacher-marking-scope.js";
+import { onRequestGet as assessmentDeadlineExtensionsGet, onRequestPost as assessmentDeadlineExtensionsPost, onRequestPatch as assessmentDeadlineExtensionsPatch } from "./functions/api/assessment-deadline-extensions.js";
 import { onRequestPost as reportCardGeneratePost } from "./functions/api/report-card-generate.js";
 import { onRequestPost as reportCardPublishPost } from "./functions/api/report-card-publish.js";
 import { onRequestPost as reportCardApprovePost } from "./functions/api/report-card-approve.js";
@@ -180,6 +182,13 @@ export default {
       return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST" } });
     }
     if (route === "/api/assessment-marks/bulk") { if(request.method!=="POST")return new Response("Method not allowed",{status:405,headers:{Allow:"POST"}});return assessmentMarksBulkPost({request,env}); }
+    if (route === "/api/teacher-marking-scope") { if(request.method!=="GET")return new Response("Method not allowed",{status:405,headers:{Allow:"GET"}});return teacherMarkingScopeGet({request,env}); }
+    if (route === "/api/assessment-deadline-extensions") {
+      if(request.method==="GET")return assessmentDeadlineExtensionsGet({request,env});
+      if(request.method==="POST")return assessmentDeadlineExtensionsPost({request,env});
+      if(request.method==="PATCH")return assessmentDeadlineExtensionsPatch({request,env});
+      return new Response("Method not allowed",{status:405,headers:{Allow:"GET, POST, PATCH"}});
+    }
     if (route === "/api/report-cards/generate") {
       if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
       return reportCardGeneratePost({ request, env });
