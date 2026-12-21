@@ -2,7 +2,7 @@ import { getAuthenticatedSession } from "./auth.js";
 const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
 const rolesOf=user=>(user.role_keys||[user.role_key]).map(x=>String(x||"").toLowerCase());
 const reviewers=new Set(["school_admin","school_owner","principal","deputy_principal","director_of_studies","deputy_director_of_studies","super_admin"]);
-const canReview=user=>!!user.is_super_admin||rolesOf(user).some(x=>reviewers.has(x))||user.permissions?.includes("academics.manage");
+const canReview=user=>!!user.is_super_admin||rolesOf(user).some(x=>reviewers.has(x));
 const dateToday=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Nairobi",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 async function ensure(db){await db.prepare("CREATE TABLE IF NOT EXISTS assessment_deadline_extensions (id TEXT PRIMARY KEY,school_id TEXT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,assessment_id TEXT NOT NULL REFERENCES assessments(id) ON DELETE CASCADE,requested_by TEXT NOT NULL REFERENCES users(id),requested_deadline TEXT NOT NULL,reason TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'pending',reviewed_by TEXT,reviewed_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run()}
 export async function onRequestGet({request,env}){
