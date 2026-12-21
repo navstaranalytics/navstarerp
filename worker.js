@@ -13,6 +13,7 @@ import { onRequestPost as bulkLearnerImportPost } from "./functions/api/bulk-imp
 import { onRequestPost as bulkEnrollmentImportPost } from "./functions/api/bulk-import-enrollments.js";
 import { onRequestPost as bulkLearnerAreasPost } from "./functions/api/bulk-learner-learning-areas.js";
 import { onRequestPost as timetableGeneratePost } from "./functions/api/timetable-generate.js";
+import { onRequestPost as assessmentMarksBulkPost } from "./functions/api/assessment-marks-bulk.js";
 import { onRequestPost as reportCardGeneratePost } from "./functions/api/report-card-generate.js";
 import { onRequestPost as reportCardPublishPost } from "./functions/api/report-card-publish.js";
 import { onRequestPost as reportCardApprovePost } from "./functions/api/report-card-approve.js";
@@ -178,6 +179,7 @@ export default {
       if (request.method === "POST") return schoolLogoPost({ request, env });
       return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST" } });
     }
+    if (route === "/api/assessment-marks/bulk") { if(request.method!=="POST")return new Response("Method not allowed",{status:405,headers:{Allow:"POST"}});return assessmentMarksBulkPost({request,env}); }
     if (route === "/api/report-cards/generate") {
       if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
       return reportCardGeneratePost({ request, env });
