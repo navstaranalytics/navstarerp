@@ -122,6 +122,8 @@ async function downloadTimetable(options){
    popup.document.write(html);
    popup.document.close();
   }
+  popup.__navstarTimetablePages=popup.__navstarTimetablePages||[];
+  popup.__navstarTimetablePages.push({...o,popup:undefined});
   popup.document.title=title;
   popup.focus();
   return{pages:1,format:"A4 landscape HTML print-to-PDF",previewReady:true};
@@ -130,28 +132,31 @@ async function downloadTimetable(options){
 
 
 
-async function downloadTimetableImages(popup,filename,selector){
- if(!popup||popup.closed)throw new Error("The timetable preview is unavailable.");
- await loadPdfLibrary("https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js",()=>typeof window.html2canvas==="function");
+async function downloadTimetableVector(popup,filename,mode){
+ if(!popup||popup.closed)throw new Error("The timetable data is unavailable. Reopen the timetable export and try again.");
  await loadPdfLibrary("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js",()=>!!window.jspdf?.jsPDF);
- await new Promise(resolve=>popup.requestAnimationFrame(()=>popup.requestAnimationFrame(resolve)));
- if(popup.document.fonts?.ready)await popup.document.fonts.ready;
- const pages=[...popup.document.querySelectorAll(selector||"main.page, .day-page")];
- if(!pages.length)throw new Error("No timetable pages were found to convert into PDF.");
- const doc=new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a4",compress:true});
- const pw=297,ph=210,margin=4;
- for(let i=0;i<pages.length;i++){
-  const el=pages[i],canvas=await window.html2canvas(el,{scale:2,backgroundColor:"#ffffff",useCORS:true,allowTaint:false,logging:false,windowWidth:Math.max(el.scrollWidth,el.clientWidth),windowHeight:Math.max(el.scrollHeight,el.clientHeight)});
-  if(!canvas.width||!canvas.height)throw new Error("A timetable page could not be rendered for PDF.");
-  if(i)doc.addPage("a4","landscape");
-  const ratio=Math.min((pw-margin*2)/canvas.width,(ph-margin*2)/canvas.height),w=canvas.width*ratio,h=canvas.height*ratio,x=(pw-w)/2,y=(ph-h)/2;
-  doc.addImage(canvas.toDataURL("image/jpeg",.96),"JPEG",x,y,w,h,undefined,"FAST");
-  canvas.width=1;canvas.height=1;
+ await loadPdfLibrary("https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.4/jspdf.plugin.autotable.min.js",()=>!!window.jspdf?.jsPDF?.API?.autoTable);
+ const doc=new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a4",compress:true}),W=297,H=210,M=6,navy=[23,59,109],ink=[31,45,65],muted=[95,110,130];
+ const pages=mode==="whole-school"?[popup.__navstarWholeSchoolData].filter(Boolean):(popup.__navstarTimetablePages||[]);
+ if(!pages.length)throw new Error("No timetable data was found for the PDF export.");
+ const header=(school,sub,heading,footer,pn,total)=>{doc.setFont("helvetica","bold");doc.setTextColor(...navy);doc.setFontSize(17);doc.text(String(school||"School"),W/2,13,{align:"center",maxWidth:W-2*M});doc.setFontSize(10);doc.text(String(sub||""),W/2,19,{align:"center",maxWidth:W-2*M});doc.setFontSize(13);doc.text(String(heading||"TIMETABLE").toUpperCase(),W/2,27,{align:"center",maxWidth:W-2*M});doc.setDrawColor(...navy);doc.setLineWidth(.7);doc.line(M,31,W-M,31);doc.setFont("helvetica","normal");doc.setFontSize(7);doc.setTextColor(...muted);doc.text(String(footer||"Navstar Analytics"),M,H-5);doc.text("Page "+pn+" of "+total,W-M,H-5,{align:"right"})};
+ if(mode==="whole-school"){
+  const o=pages[0],days=o.days||[],periods=o.periods||[],breaks=o.breaks||[],classes=o.classes||[],items=o.items||[],bm=new Map();
+  breaks.forEach(b=>{const n=Number(b.after_period)||0;if(!bm.has(n))bm.set(n,[]);bm.get(n).push(b)});
+  days.forEach((day,idx)=>{if(idx)doc.addPage("a4","landscape");header(o.schoolName,(o.termLabel||"")+" · "+(o.academicYearLabel||""),"WHOLE-SCHOOL DAILY TIMETABLE · "+String(day.label||day.name||""),"Navstar Analytics · Whole-school timetable",idx+1,days.length);
+   const body=[];(bm.get(0)||[]).forEach(b=>body.push([{content:String(b.label||b.type||b.name||"BREAK").toUpperCase()+" · "+String(b.start||"")+"–"+String(b.end||""),colSpan:classes.length+1,styles:{fontStyle:"bold",textColor:navy,fillColor:[246,248,251],halign:"center"}}]));
+   periods.forEach(p=>{const row=[{content:String(p.number)+"\n"+String(p.start||"")+"–"+String(p.end||""),styles:{fontStyle:"bold",textColor:navy}}];classes.forEach(c=>{const found=items.filter(x=>Number(x.weekday)===Number(day.value)&&Number(x.period)===Number(p.number)&&String(x._class_key||"")===String(c.key));row.push(found.map(x=>[x.learning_area_code||x.code||x.learning_area||"Learning area",x.teacher_code||x.teacher||x.teacher_name||"Unassigned"].join("\n")).join("\n\n")||"—")});body.push(row);(bm.get(Number(p.number))||[]).forEach(b=>body.push([{content:String(b.label||b.type||b.name||"BREAK").toUpperCase()+" · "+String(b.start||"")+"–"+String(b.end||""),colSpan:classes.length+1,styles:{fontStyle:"bold",textColor:navy,fillColor:[246,248,251],halign:"center"}}]))});
+   doc.autoTable({startY:35,head:[["PERIOD / TIME",...classes.map(c=>String(c.label||"Class"))]],body,theme:"grid",margin:{left:M,right:M,bottom:11},tableWidth:W-2*M,styles:{font:"helvetica",fontSize:classes.length>12?5:classes.length>8?5.8:7,cellPadding:1.3,overflow:"linebreak",valign:"middle",halign:"center",textColor:ink,lineColor:[165,178,194],lineWidth:.18,minCellHeight:8},headStyles:{fillColor:navy,textColor:[255,255,255],fontStyle:"bold",fontSize:classes.length>10?5.8:7},columnStyles:{0:{cellWidth:19,fontStyle:"bold"}}});
+  });
+ }else{
+  pages.forEach((o,idx)=>{if(idx)doc.addPage("a4","landscape");const days=o.days||[],periods=o.periods||[],breaks=o.breaks||[],items=o.items||[],cols=[],bm=new Map();breaks.forEach(b=>{const n=Number(b.after_period)||0;if(!bm.has(n))bm.set(n,[]);bm.get(n).push(b)});(bm.get(0)||[]).forEach(b=>cols.push({b}));periods.forEach(p=>{cols.push({p});(bm.get(Number(p.number))||[]).forEach(b=>cols.push({b}))});
+   const teacher=!!o.teacherTimetable,body=days.map(day=>[String(day.label||day.name||"").slice(0,3).toUpperCase(),...cols.map(c=>{if(c.b)return String(c.b.label||c.b.type||c.b.name||"BREAK").toUpperCase().split(/\s+/).join("\n")+"\n"+String(c.b.start||"")+"–"+String(c.b.end||"");const found=items.filter(x=>Number(x.weekday)===Number(day.value)&&Number(x.period)===Number(c.p.number));return found.map(x=>teacher?[x.learning_area_code||x.catalogue_code||x.code||"—",x.teacher_class_label||x.class_label||x.grade_name||"Class"].join("\n"):[x.learning_area_code||x.catalogue_code||x.code||x.learning_area||"—",x.teacher_code||x.teacher||"Unassigned"].join("\n")).join("\n\n")})]);
+   const head=["DAY",...cols.map(c=>c.p?String(c.p.number)+"\n"+String(c.p.start||"")+"–"+String(c.p.end||""):String(c.b.label||c.b.type||c.b.name||"BREAK").toUpperCase()+"\n"+String(c.b.start||"")+"–"+String(c.b.end||""))];header(o.schoolName,o.classLabel||"",o.heading||"WEEKLY CLASS TIMETABLE",o.footerNote||"Navstar Analytics",Number(o.pageNumber||idx+1),Number(o.pageTotal||pages.length));
+   doc.autoTable({startY:35,head:[head],body,theme:"grid",margin:{left:M,right:M,bottom:11},tableWidth:W-2*M,styles:{font:"helvetica",fontSize:cols.length>9?6:8,cellPadding:2,overflow:"linebreak",valign:"middle",halign:"center",textColor:ink,lineColor:[137,151,168],lineWidth:.2,minCellHeight:23},headStyles:{fillColor:[255,255,255],textColor:navy,fontStyle:"bold",fontSize:cols.length>9?6:8,lineColor:[137,151,168]},columnStyles:{0:{cellWidth:17,fontStyle:"bold",fontSize:10,textColor:navy}}});
+  });
  }
- const name=String(filename||"Navstar-timetable").replace(/[^a-z0-9_-]+/gi,"-");
- doc.save(name+".pdf");return{pages:pages.length,filename:name+".pdf"};
+ const name=String(filename||"Navstar-timetable").replace(/[^a-z0-9_-]+/gi,"-");doc.save(name+".pdf");return{pages:doc.internal.getNumberOfPages(),filename:name+".pdf",format:"vector PDF"};
 }
-
 async function downloadWholeSchoolDaily(options){
  const o=options||{},days=o.days||[],periods=o.periods||[],breaks=o.breaks||[],items=o.items||[],classes=o.classes||[];
  if(!days.length||!periods.length||!classes.length)throw new Error("The whole-school timetable needs saved lessons, teaching days and class/stream records.");
@@ -177,10 +182,11 @@ async function downloadWholeSchoolDaily(options){
  if(!popup||popup.closed)throw new Error("The whole-school timetable preview could not be opened. Allow pop-ups for this site and try again.");
  const styleText="\n @page{size:A4 landscape;margin:6mm}html,body{margin:0;padding:0}*{box-sizing:border-box}\n .day-page{width:283mm;height:196mm;padding:0;overflow:hidden;page-break-after:always;break-after:page;display:flex;flex-direction:column;background:#fff;font-family:Arial,Helvetica,sans-serif;color:#142b45}\n .day-page:last-child{page-break-after:auto;break-after:auto}\n header{text-align:center;border-bottom:2px solid #173b6d;padding:0 0 3mm;margin-bottom:3mm;flex:none}\n .school{font-size:14pt;font-weight:800;color:#173b6d;text-transform:uppercase}.doc-title{font-size:9pt;font-weight:800;letter-spacing:1px;margin-top:1mm}.day-title{font-size:15pt;font-weight:900;margin-top:1mm;color:#173b6d}.meta{font-size:7pt;color:#52647b;margin-top:1mm}\n table{width:100%;border-collapse:collapse;table-layout:fixed;flex:1}\n th,td{border:1px solid #aeb8c5;padding:1.2mm .7mm;text-align:center;vertical-align:middle;overflow-wrap:anywhere;background:#fff}\n thead th{font-size:clamp(5px,.55vw,8px);font-weight:800;color:#173b6d;height:13mm}\n thead th:first-child{width:18mm}.period-row th{width:18mm;font-size:8pt;color:#173b6d}.period-row th b{display:block;font-size:10pt}.period-row th small{display:block;font-size:6pt;font-weight:500;margin-top:1mm}\n .lesson-cell{padding:.7mm}.lesson{display:flex;flex-direction:column;gap:.5mm;padding:.5mm 0}.lesson+.lesson{border-top:1px solid #cbd3dd}.lesson b{font-size:clamp(7px,.75vw,10px);line-height:1.1;color:#173b6d}.lesson small{font-size:clamp(6px,.62vw,8px);line-height:1.1;color:#3f4e60}.empty-slot{color:#c1c8d1;font-size:7pt}\n .break-row th,.break-row td{height:7mm;padding:1mm;background:#fff;font-size:9pt;font-weight:900;color:#173b6d}.break-row td span{font-size:8pt;font-weight:600}\n footer{display:flex;justify-content:space-between;border-top:1px solid #d6deea;padding-top:1.5mm;margin-top:2mm;font-size:6pt;color:#63748a;flex:none}\n ";
  const html='<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+escHtml(o.schoolName||"School")+' · Whole-school timetable</title><style>'+styleText+'</style></head><body>'+pages+'</body></html>';
+ popup.__navstarWholeSchoolData={...o};
  popup.document.open();popup.document.write(html);popup.document.close();popup.focus();
 
  return{pages:days.length,format:"A4 landscape HTML print-to-PDF",previewReady:true};
 }
 
-window.NavstarPDF={download,downloadLandscape,downloadTimetable,downloadWholeSchoolDaily,downloadTimetableImages};
+window.NavstarPDF={download,downloadLandscape,downloadTimetable,downloadWholeSchoolDaily,downloadTimetableVector};
 })();
