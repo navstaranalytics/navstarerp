@@ -14,7 +14,7 @@ for (const file of ["public/index.html","public/school-portal.html","public/supe
 for (const file of ["functions/api/data.js","functions/api/school-users.js","functions/api/auth.js","functions/api/schools.js","functions/api/learner-photos.js","functions/api/documents.js","functions/api/boarding-transfer.js","functions/api/learner-stream-transfer.js","functions/api/assessment-marks-bulk.js","functions/api/assessment-marks-approval.js","functions/api/backups.js","functions/api/health.js","functions/api/school-registration.js","worker.js"]) {
   const source=fs.readFileSync(file,"utf8");
   const result=spawnSync(process.execPath,["--check","--input-type=module"],{input:source,encoding:"utf8"});
-  if(result.status!==0) throw new Error(file+" syntax error:\\n"+result.stderr);
+  if(result.status!==0) throw new Error(file+" syntax error:\n"+result.stderr);
   console.log(file+": module syntax passed");
 }
 
@@ -404,17 +404,17 @@ const repositoryFiles=walkFiles(".");
 const htmlFiles=repositoryFiles.filter(file=>file.endsWith(".html"));
 for(const file of htmlFiles){
   const html=fs.readFileSync(file,"utf8");
-  const scripts=[...html.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/gi)].map(match=>match[1]).filter(source=>source.trim());
+  const scripts=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)].map(match=>match[1]).filter(source=>source.trim());
   scripts.forEach((source,index)=>{
     const result=spawnSync(process.execPath,["--check","--input-type=commonjs"],{input:source,encoding:"utf8"});
-    if(result.status!==0)throw new Error("Repository-wide inline script syntax error in "+file+" script "+index+":\\n"+result.stderr);
+    if(result.status!==0)throw new Error("Repository-wide inline script syntax error in "+file+" script "+index+":\n"+result.stderr);
   });
 }
-const moduleFiles=repositoryFiles.filter(file=>/\\.(?:js|mjs)$/.test(file)&&!file.startsWith("node_modules/"));
+const moduleFiles=repositoryFiles.filter(file=>/\.(?:js|mjs)$/.test(file)&&!file.startsWith("node_modules/"));
 for(const file of moduleFiles){
   const source=fs.readFileSync(file,"utf8");
   const result=spawnSync(process.execPath,["--check","--input-type=module"],{input:source,encoding:"utf8"});
-  if(result.status!==0)throw new Error("Repository-wide JavaScript module syntax error in "+file+":\\n"+result.stderr);
+  if(result.status!==0)throw new Error("Repository-wide JavaScript module syntax error in "+file+":\n"+result.stderr);
 }
 const schoolPortalSource=fs.readFileSync("public/school-portal.html","utf8");
 const staffStateAt=schoolPortalSource.indexOf("let staffRows=[],staffSubjectRows=[],staffAreaCatalogue=[];");
