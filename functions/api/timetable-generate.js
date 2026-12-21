@@ -98,15 +98,17 @@ export async function onRequestPost({request,env}){
   const requestedPeriods=Math.max(2,Math.min(20,Math.floor(Number(b.lessons_per_day)||12)));const defaultSchedule={start_time:startTime,end_time:endTime,period_minutes:duration,lessons_per_day:requestedPeriods,days,breaks,combined_class_timetable:combinedClassTimetable};
   const stageSchedules={};
   const scheduleFor=a=>{const profile=scheduleProfileFor(a),saved=savedProfiles.get(profile)||defaultSchedule,schedule={start_time:String(saved.start_time||defaultSchedule.start_time),end_time:String(saved.end_time||defaultSchedule.end_time),period_minutes:Math.max(25,Math.min(120,Math.floor(Number(saved.period_minutes)||defaultSchedule.period_minutes))),lessons_per_day:Number(saved.lessons_per_day)>0?Math.max(2,Math.min(20,Math.floor(Number(saved.lessons_per_day)))):null,days:(Array.isArray(saved.days)?saved.days:defaultSchedule.days).map(Number).filter(x=>x>=1&&x<=7),breaks:(Array.isArray(saved.breaks)?saved.breaks:defaultSchedule.breaks).map(x=>({after_period:Math.floor(Number(x.after_period)),duration_minutes:Math.floor(Number(x.duration_minutes)),label:String(x.label||"Break")})).filter(x=>x.duration_minutes>0)};if(!schedule.lessons_per_day){const oldBreakMinutes=schedule.breaks.reduce((sum,x)=>sum+x.duration_minutes,0),oldAvailable=timeToMinutes(schedule.end_time)-timeToMinutes(schedule.start_time)-oldBreakMinutes;schedule.lessons_per_day=Math.floor(oldAvailable/schedule.period_minutes)}const breakMinutes=schedule.breaks.reduce((sum,x)=>sum+x.duration_minutes,0),expectedEnd=timeToMinutes(schedule.start_time)+schedule.lessons_per_day*schedule.period_minutes+breakMinutes;if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.start_time)||!schedule.days.length||schedule.lessons_per_day<2||schedule.lessons_per_day>20||expectedEnd>1439||schedule.breaks.length>3||schedule.breaks.some(x=>!Number.isInteger(x.after_period)||x.after_period<1||x.after_period>schedule.lessons_per_day||!Number.isInteger(x.duration_minutes)||x.duration_minutes>90)||new Set(schedule.breaks.map(x=>x.after_period)).size!==schedule.breaks.length)throw new Error("The saved "+profile+" schedule is invalid. Check its lesson count, interval positions and durations, then save it again.");schedule.breaks.sort((x,y)=>x.after_period-y.after_period);schedule.end_time=toTime(expectedEnd);stageSchedules[profile]=schedule;return{profile,schedule};};
-  const existingRows=await env.DB.prepare("SELECT grade_level_id,stream_id,staff_id,weekday,start_time,end_time,room,generated_run_id FROM timetable_entries WHERE school_id=? AND academic_year_id=? AND (term_id IS ? OR term_id IS NULL)").bind(schoolId,yearId,termId).all();
+  const existingRows=await env.DB.prepare("SELECT grade_level_id,stream_id,learning_area_id,staff_id,weekday,start_time,end_time,room,generated_run_id FROM timetable_entries WHERE school_id=? AND academic_year_id=? AND (term_id IS ? OR term_id IS NULL)").bind(schoolId,yearId,termId).all();
   const occupied=(existingRows.results||[]).filter(x=>!(x.generated_run_id&&(generationScope==="school"||x.grade_level_id===targetGradeId))).map(x=>({...x,start:timeToMinutes(x.start_time),end:timeToMinutes(x.end_time)}));
-  const planned=[],unplaced=[],slotCache=new Map(),dailyLoads=new Map(),tasks=[];
+  const planned=[],unplaced=[],slotCache=new Map(),dailyLoads=new Map(),periodLoads=new Map(),tasks=[];
   const canUse=(allocation,slot)=>{
    return !occupied.some(x=>{
     const overlap=slot.start<x.end&&slot.end>x.start;
     if(!overlap||Number(x.weekday)!==slot.weekday)return false;
     const sameGrade=x.grade_level_id===allocation.grade_level_id;
     const sameClass=sameGrade&&(x.stream_id===allocation.stream_id||!x.stream_id||!allocation.stream_id);
+    const sameTeacher=!!allocation.staff_id&&!!x.staff_id&&String(x.staff_id)===String(allocation.staff_id);
+    if(sameTeacher)return true;
     const explicitParallel=sameGrade&&x.stream_id===allocation.stream_id&&parallelPairs.has([String(x.learning_area_id),String(allocation.learning_area_id)].sort().join("|"));
     return sameClass&&!explicitParallel;
    });
@@ -159,8 +161,9 @@ export async function onRequestPost({request,env}){
     const spreadScore=slots=>bundle.members.reduce((total,member)=>{
      const loads=dailyLoads.get(member.key)||new Map(),day=slots[0].weekday,dayLoad=loads.get(day)||0;
      const previous=loads.get(day-1)||0,next=loads.get(day+1)||0;
-     const samePeriod=groupPlanned.filter(x=>x.learning_area_id===member.allocation.learning_area_id&&x.grade_level_id===member.allocation.grade_level_id&&x.stream_id===member.allocation.stream_id&&x.period===slots[0].period).length;
-     return total+dayLoad*1000+(previous+next)*350+samePeriod*120;
+     const sameAreaPeriod=groupPlanned.filter(x=>x.learning_area_id===member.allocation.learning_area_id&&x.grade_level_id===member.allocation.grade_level_id&&x.stream_id===member.allocation.stream_id&&slots.some(slot=>x.period===slot.period)).length;
+     const periodBalance=slots.reduce((sum,slot)=>sum+(periodLoads.get(slot.period)||0),0);
+     return total+dayLoad*1000+(previous+next)*350+sameAreaPeriod*120+periodBalance*35;
     },0);
     candidates.sort((a,b)=>spreadScore(a)-spreadScore(b)||a[0].weekday-b[0].weekday||a[0].period-b[0].period);
     return candidates;
@@ -176,14 +179,16 @@ export async function onRequestPost({request,env}){
     }
     const bundle=remaining[selectedIndex],nextRemaining=remaining.slice(0,selectedIndex).concat(remaining.slice(selectedIndex+1));
     for(const slots of selectedOptions){
-     const added=[],loadSnapshots=[];
+     const added=[],loadSnapshots=[],periodSnapshots=[];
      for(const member of bundle.members){
       const dailyLoad=dailyLoads.get(member.key),day=slots[0].weekday;
       loadSnapshots.push({dailyLoad,day,previous:dailyLoad.get(day)||0});dailyLoad.set(day,(dailyLoad.get(day)||0)+bundle.length);
       for(const slot of slots){const item={...member.allocation,...slot};occupied.push({...item,weekday:item.weekday,start:item.start,end:item.end});groupPlanned.push(item);added.push(item);}
      }
+     for(const slot of slots){const previous=periodLoads.get(slot.period)||0;periodSnapshots.push({period:slot.period,previous});periodLoads.set(slot.period,previous+bundle.members.length);}
      if(placeAll(nextRemaining))return true;
      for(const snapshot of loadSnapshots)snapshot.dailyLoad.set(snapshot.day,snapshot.previous);
+     for(const snapshot of periodSnapshots)snapshot.previous?periodLoads.set(snapshot.period,snapshot.previous):periodLoads.delete(snapshot.period);
      groupPlanned.splice(groupPlanned.length-added.length,added.length);occupied.splice(occupied.length-added.length,added.length);
      if(searchNodes>searchLimit)break;
     }
