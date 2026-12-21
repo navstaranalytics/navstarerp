@@ -482,6 +482,32 @@ function activateWorkspaceTabs(viewKey){
  if(root.dataset.subtabsReady!=="1")setupWorkspaceTabs();
  if(workspaceTabState[viewKey]!==undefined)activateWorkspaceTab(viewKey,workspaceTabState[viewKey]);
 }
+// Keep school workspace subtabs responsive even when modules are re-rendered.
+document.addEventListener("click",event=>{
+ const tab=eventClosest(event,".workspace-subtabs [data-subtab]");
+ if(tab){
+  const root=tab.closest("[id]");
+  const key=Object.entries(workspaceTabRoots).find(([,id])=>$(id)===root)?.[0];
+  if(!key)return;
+  event.preventDefault();event.stopImmediatePropagation();
+  if(key==="learners"&&tab.dataset.subtab==="records"){
+   root.querySelectorAll("[data-subtab-panel]").forEach(panel=>panel.classList.add("hidden"));
+   root.querySelectorAll(".workspace-subtabs [data-subtab]").forEach(item=>{const active=item===tab;item.classList.toggle("active",active);item.setAttribute("aria-selected",active?"true":"false")});
+   $("genericRecordsPanel")?.classList.remove("hidden");workspaceTabState.learners="records";
+   return;
+  }
+  activateWorkspaceTab(key,Number(tab.dataset.subtab));
+  return;
+ }
+ const settingsTab=eventClosest(event,"#settingsSubtabs [data-settings-target]");
+ if(settingsTab){
+  event.preventDefault();event.stopImmediatePropagation();
+  const id=settingsTab.dataset.settingsTarget;
+  document.querySelectorAll("#settingsSubtabs [data-settings-target]").forEach(item=>{const active=item===settingsTab;item.classList.toggle("active",active);item.setAttribute("aria-selected",active?"true":"false")});
+  document.querySelectorAll("#school-settings .settings-pane").forEach(pane=>pane.classList.toggle("hidden",pane.id!==id));
+  if(id==="settingsReportCards"){loadReportCardDesign();loadReportCardHistory()}
+ }
+},true);
 function switchView(v){if(["boarding-houses","boarding-allocations"].includes(v))v="boarding-houses";view=v;document.querySelectorAll("[data-view]").forEach(b=>b.classList.toggle("active",b.dataset.view===v));$("overview").classList.toggle("hidden",v!=="overview");$("school-settings").classList.toggle("hidden",v!=="school-settings");$("documentsWorkspace").classList.toggle("hidden",v!=="documents");$("learningAreasWorkspace").classList.toggle("hidden",v!=="learning-areas");$("sodaWorkspace").classList.toggle("hidden",v!=="soda");$("subscriptionWorkspace").classList.toggle("hidden",v!=="subscription");document.body.classList.toggle("dashboard-overview-active",v==="overview");$("records").classList.toggle("hidden",!["learners","staff","attendance","timetable","finance","assessments","boarding-houses"].includes(v));$("learnerWorkspace").classList.toggle("hidden",v!=="learners");$("staffWorkspace").classList.toggle("hidden",v!=="staff");$("attendanceWorkspace").classList.toggle("hidden",v!=="attendance");$("timetableWorkspace").classList.toggle("hidden",v!=="timetable");$("financeWorkspace").classList.toggle("hidden",v!=="finance");$("assessmentsWorkspace").classList.toggle("hidden",v!=="assessments");$("boardingWorkspace").classList.toggle("hidden",v!=="boarding-houses");$("analyticsWorkspace").classList.toggle("hidden",v!=="analytics");$("genericRecordsPanel").classList.toggle("hidden",v==="staff"||v==="attendance"||v==="timetable"||v==="finance"||v==="assessments"||v==="boarding-houses"||(v==="learners"&&workspaceTabState.learners!=="records"));$("users").classList.toggle("hidden",v!=="users");$("allocations").classList.toggle("hidden",v!=="allocations");$("academic").classList.toggle("hidden",v!=="academic");$("name-request").classList.toggle("hidden",v!=="name-request");$("support").classList.toggle("hidden",v!=="support");$("title").textContent=v==="overview"?"Overview":v==="users"?"User Management":v==="allocations"?"Teacher Allocations":v==="academic"?"Academic Setup":v==="school-settings"?"School Settings":v==="soda"?"Buy Navstar a soda":titles[v]||v;$("intro").textContent=v==="overview"?"Your school's operational workspace.":v==="users"?"Create and manage accounts for this school." :"Manage the school information and operations available to your assigned roles.";if(resources[v]&&v!=="staff"&&v!=="attendance"&&v!=="timetable"&&v!=="finance"&&v!=="assessments")loadRecords(v);if(v==="calendar")loadSchoolEvents();if(v==="staff")loadDepartments();if(v==="subscription")loadBillingWorkspace();if(v==="attendance")loadAttendance();if(v==="timetable")loadTimetable();if(v==="finance")loadFinance();if(v==="assessments"){loadAssessments();loadSubmittedMarksApproval();}if(v==="analytics")loadAnalyticsSetup();if(v==="staff")loadStaff();if(v==="users")loadUsers();if(v==="allocations")loadAllocations();if(v==="documents")loadDocuments();if(v==="academic"||v==="school-settings"||v==="learning-areas")loadAcademicSetup();if(v==="name-request")loadSchoolNameRequests();if(v==="support")loadSchoolSupport();activateWorkspaceTabs(v)}
 // Primary navigation uses capture delegation so every School Admin tab receives clicks.
 document.addEventListener("click",event=>{const button=eventClosest(event, "#nav button[data-view]");if(!button)return;event.preventDefault();event.stopImmediatePropagation();if(button.disabled||button.classList.contains("hidden"))return;const target=button.dataset.view;try{switchView(target);document.querySelectorAll("#nav button[data-view]").forEach(item=>{const active=item===button;item.classList.toggle("active",active);item.setAttribute("aria-current",active?"page":"false")});document.querySelector(".main")?.scrollTo({top:0,behavior:"instant"});}catch(error){console.error("Navstar workspace navigation failed for "+target,error);message("notice","The "+(button.textContent.trim()||"selected")+" section could not be opened: "+(error?.message||"Unexpected error."),true)}},true);
