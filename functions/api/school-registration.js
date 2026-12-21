@@ -39,7 +39,7 @@ export async function onRequestPatch({request,env}){
  const admin=await getSuperAdminSession(request,env);if(!admin)return json({ok:false,error:"Super Admin access required."},403);
  let b;try{b=await request.json()}catch{return json({ok:false,error:"Invalid registration update."},400)}
  const id=clean(b.id,80),status=clean(b.status,20);
- if(!id||!["reviewing","approved","rejected"].includes(status))return json({ok:false,error:"Choose Reviewing, Approved or Rejected. Account activation is completed separately after school and user provisioning."},400);
+ if(!id||!["pending","reviewing","approved","rejected"].includes(status))return json({ok:false,error:"Choose Reviewing, Approved or Rejected. Account activation is completed separately after school and user provisioning."},400);
  try{const result=await env.DB.prepare("UPDATE school_registration_requests SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status<>'activated'").bind(status,id).run();if(!result.meta?.changes)return json({ok:false,error:"Registration not found or already activated."},404);return json({ok:true,message:"School registration status updated."})}
  catch(e){console.error("School registration status update failed",e);return json({ok:false,error:"Could not update registration status."},503)}
 }
