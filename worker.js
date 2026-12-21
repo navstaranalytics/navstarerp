@@ -365,11 +365,21 @@ export default {
         if (data.ok && data.setupRequired) return Response.redirect(new URL("/setup-admin", url), 302);
       } catch {}
     }
-    if (route === "/") return Response.redirect(new URL("/login", url), 302);
-    const publicPages = ["/login", "/setup-admin", "/setup-database", "/school-portal", "/super-admin"];
-    // The public marketing homepage must be accessible without authentication.
+    const publicPages = ["/login", "/setup-admin", "/setup-database"];
+    // One shared sign-in entry. After authentication, route each account to its
+    // own workspace without exposing separate login pages for each role.
     const isPublicHome = route === "/" || route === "/index.html";
-    if (!isPublicHome && !publicPages.includes(route) && !route.startsWith("/api/") && !["/school-portal.html","/super-admin.html"].includes(route)) {
+    const portalPages = ["/school-portal", "/parent-portal", "/super-admin", "/school-portal.html", "/parent-portal.html", "/super-admin.html"];
+    if (route === "/" || route === "/login") {
+      const session = await getAuthenticatedSession(request, env);
+      if (session) {
+        const destination = session.is_super_admin ? "/super-admin" :
+          (["parent","student"].includes(session.role_key) ? "/parent-portal" : "/school-portal");
+        return Response.redirect(new URL(destination, url), 302);
+      }
+      if (route === "/") return Response.redirect(new URL("/login", url), 302);
+    }
+    if (!isPublicHome && !publicPages.includes(route) && !route.startsWith("/api/")) {
       const session = await getAuthenticatedSession(request, env);
       if (!session) {
         try {
@@ -382,16 +392,13 @@ export default {
         }
       }
       const familyRole = ["parent","student"].includes(session.role_key);
-      if (route === "/parent-portal" && !familyRole) {
-        const destination = session.is_super_admin ? "/super-admin" : "/school-portal";
+      const destination = session.is_super_admin ? "/super-admin" : (familyRole ? "/parent-portal" : "/school-portal");
+      if (portalPages.includes(route) && route.replace(".html","") !== destination)
         return Response.redirect(new URL(destination, url), 302);
+      if (!portalPages.includes(route) && !["/login","/setup-admin","/setup-database"].includes(route) &&
+          !route.startsWith("/api/") && route !== "/index.html" && route !== "/") {
+        // Other protected pages continue to use the same role-specific workspace.
       }
-      if (route === "/school-portal" && familyRole)
-        return Response.redirect(new URL("/parent-portal", url), 302);
-      if (!session.is_super_admin && !familyRole && route !== "/school-portal")
-        return Response.redirect(new URL("/school-portal", url), 302);
-      if (route === "/school-portal" && session.is_super_admin)
-        return Response.redirect(new URL("/super-admin", url), 302);
     }
     if (env.ASSETS) {
       const assetUrl=new URL(url);
