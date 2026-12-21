@@ -115,8 +115,9 @@ export async function onRequestPost({request,env}){
    }
   }
   const parallelPairs=new Set(parallelGroups.flatMap(g=>g.left.flatMap(x=>g.right.map(y=>[x,y].sort().join("|")))));
-  const synchronizedLearningAreas=(Array.isArray(b.synchronized_learning_areas)?b.synchronized_learning_areas:[]).map(group=>({grade_level_id:String(group?.grade_level_id||""),learning_area_ids:[...new Set((Array.isArray(group?.learning_area_ids)?group.learning_area_ids:[]).map(String).filter(Boolean))]})).filter(group=>group.grade_level_id&&group.learning_area_ids.length&&grades.some(grade=>String(grade.id)===group.grade_level_id));
+  const synchronizedLearningAreas=(Array.isArray(b.synchronized_learning_areas)?b.synchronized_learning_areas:[]).map(group=>({grade_level_id:String(group?.grade_level_id||""),learning_area_ids:[...new Set((Array.isArray(group?.learning_area_ids)?group.learning_area_ids:[]).map(String).filter(Boolean))],stream_ids:[...new Set((Array.isArray(group?.stream_ids)?group.stream_ids:[]).map(String).filter(Boolean))]})).filter(group=>group.grade_level_id&&group.learning_area_ids.length&&grades.some(grade=>String(grade.id)===group.grade_level_id));
   const synchronizedAreaKeys=new Set(synchronizedLearningAreas.flatMap(group=>group.learning_area_ids.map(areaId=>group.grade_level_id+"|"+areaId)));
+  for(const group of synchronizedLearningAreas){const validStreams=new Set((streamsByGrade.get(group.grade_level_id)||[]).map(stream=>String(stream.id)));if(group.stream_ids.some(streamId=>!validStreams.has(streamId)))return json({ok:false,error:"A simultaneous lesson setting refers to a stream that is no longer active in this class. Refresh the settings and try again."},400);}
   for(const group of synchronizedLearningAreas){
    const grade=grades.find(item=>String(item.id)===group.grade_level_id);
    if(!grade)return json({ok:false,error:"A synchronous learning-area setting refers to a class outside this timetable generation. Refresh the settings and try again."},400);
@@ -176,8 +177,9 @@ export async function onRequestPost({request,env}){
   // This can move earlier lessons when a later double lesson needs their time slot.
   const taskGroups=new Map();
   for(const task of tasks){
-   const hasSynchronousClass=synchronizedLearningAreas.some(group=>group.grade_level_id===String(task.allocation.grade_level_id));
-   const groupKey=task.allocation.grade_level_id+":"+(hasSynchronousClass?"synchronous-class":(task.allocation.stream_id||""));
+   const taskGrade=String(task.allocation.grade_level_id),taskStream=String(task.allocation.stream_id||"");
+   const syncGroup=synchronizedLearningAreas.find(group=>group.grade_level_id===taskGrade&&group.learning_area_ids.includes(String(task.allocation.learning_area_id))&&(!group.stream_ids.length||group.stream_ids.includes(taskStream)));
+   const groupKey=taskGrade+":"+(syncGroup?"synchronous:"+String(task.allocation.learning_area_id):taskStream);
    if(!taskGroups.has(groupKey))taskGroups.set(groupKey,[]);
    taskGroups.get(groupKey).push(task);
   }
@@ -189,11 +191,12 @@ export async function onRequestPost({request,env}){
     const task=groupTasks[i],areaId=String(task.allocation.learning_area_id);
     const members=[task];
     const syncKey=task.allocation.grade_level_id+"|"+areaId;
-    if(synchronizedAreaKeys.has(syncKey)){
+    const taskSyncGroup=synchronizedLearningAreas.find(group=>group.grade_level_id===String(task.allocation.grade_level_id)&&group.learning_area_ids.includes(areaId)&&(!group.stream_ids.length||group.stream_ids.includes(String(task.allocation.stream_id||""))));
+    if(taskSyncGroup){
      for(let j=i+1;j<groupTasks.length;j++){
       if(consumed.has(j))continue;
       const other=groupTasks[j];
-      if(String(other.allocation.grade_level_id)===String(task.allocation.grade_level_id)&&String(other.allocation.learning_area_id)===areaId&&other.sessionIndex===task.sessionIndex&&other.length===task.length&&String(other.allocation.stream_id||"")!==String(task.allocation.stream_id||"")){
+      if(String(other.allocation.grade_level_id)===String(task.allocation.grade_level_id)&&String(other.allocation.learning_area_id)===areaId&&other.sessionIndex===task.sessionIndex&&other.length===task.length&&String(other.allocation.stream_id||"")!==String(task.allocation.stream_id||"")&&(!taskSyncGroup.stream_ids.length||taskSyncGroup.stream_ids.includes(String(other.allocation.stream_id||"")))){
        members.push(other);consumed.add(j);
       }
      }
@@ -204,7 +207,7 @@ export async function onRequestPost({request,env}){
       if(other.allocation.grade_level_id===task.allocation.grade_level_id&&other.allocation.stream_id===task.allocation.stream_id&&other.sessionIndex===task.sessionIndex&&other.length===task.length&&parallelPairs.has([areaId,otherId].sort().join("|"))){members.push(other);consumed.add(j);break;}
      }
     }
-    consumed.add(i);bundles.push({members,length:task.length,synchronized:members.length>1&&synchronizedAreaKeys.has(syncKey)});
+    consumed.add(i);bundles.push({members,length:task.length,synchronized:members.length>1&&!!taskSyncGroup});
    }
    const groupPlanned=[];let searchNodes=0;const searchLimit=Math.max(20000,Math.min(100000,bundles.length*1500));
    const candidateSlots=bundle=>{
