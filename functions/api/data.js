@@ -99,7 +99,7 @@ const permissionFor=(name,write=false)=>{
   if(name==="grade-boundaries")return "academics.manage";
   if(name==="school-events")return write?"school.settings.manage":"timetable.view";
   if(name==="classes")return "classes.manage";
-  if(["years","terms","grades","streams","learning-areas","grading-schemes"].includes(name))return "academics.manage";
+  if(["years","terms","grades","streams","learning-areas","grading-schemes"].includes(name))return write?"academics.manage":(["years","terms","grades","streams","learning-areas"].includes(name)?"assessments.view":"academics.manage");
   if(name==="learner-learning-areas")return write?"learner.learning.areas.manage":"learners.view";
   if(["staff","staff-learning-areas"].includes(name))return "staff.manage";
   if(name==="departments")return "staff.manage";
@@ -223,6 +223,12 @@ async function validateTeacherWrite(db,user,name,values){
 function teacherFilter(name,user){
  if(!teacherLimited(user))return "";
  const staff="EXISTS (SELECT 1 FROM staff_profiles sp JOIN teacher_allocations ta ON ta.staff_id=sp.id WHERE sp.user_id='"+user.id+"' AND ta.school_id='"+user.school_id+"' AND ";
+ if(name==="years")return " AND EXISTS (SELECT 1 FROM teacher_allocations ta JOIN staff_profiles sp ON sp.id=ta.staff_id WHERE sp.user_id='"+user.id+"' AND ta.school_id='"+user.school_id+"' AND ta.academic_year_id=academic_years.id)";
+ if(name==="terms")return " AND EXISTS (SELECT 1 FROM teacher_allocations ta JOIN staff_profiles sp ON sp.id=ta.staff_id WHERE sp.user_id='"+user.id+"' AND ta.school_id='"+user.school_id+"' AND ta.academic_year_id=terms.academic_year_id AND (ta.term_id IS NULL OR ta.term_id=terms.id))";
+ if(name==="grades")return " AND EXISTS (SELECT 1 FROM teacher_allocations ta JOIN staff_profiles sp ON sp.id=ta.staff_id WHERE sp.user_id='"+user.id+"' AND ta.school_id='"+user.school_id+"' AND ta.grade_level_id=grade_levels.id)";
+ if(name==="streams")return " AND EXISTS (SELECT 1 FROM teacher_allocations ta JOIN staff_profiles sp ON sp.id=ta.staff_id WHERE sp.user_id='"+user.id+"' AND ta.school_id='"+user.school_id+"' AND ta.stream_id=streams.id AND ta.stream_id IS NOT NULL)";
+ if(name==="learning-areas")return " AND EXISTS (SELECT 1 FROM teacher_allocations ta JOIN staff_profiles sp ON sp.id=ta.staff_id WHERE sp.user_id='"+user.id+"' AND ta.school_id='"+user.school_id+"' AND ta.learning_area_id=learning_areas.id)";
+
  if(name==="learners")return " AND EXISTS (SELECT 1 FROM learner_enrollments le JOIN teacher_allocations ta ON ta.school_id=le.school_id AND ta.academic_year_id=le.academic_year_id AND ta.grade_level_id=le.grade_level_id AND (ta.stream_id IS NULL OR ta.stream_id=le.stream_id) JOIN staff_profiles sp ON sp.id=ta.staff_id WHERE sp.user_id='"+user.id+"' AND le.school_id=learners.school_id AND le.learner_id=learners.id AND le.status='active' AND (ta.pathway IS NULL OR ta.pathway=learners.pathway))";
  if(name==="learner-learning-areas")return " AND EXISTS (SELECT 1 FROM learner_enrollments le JOIN teacher_allocations ta ON ta.school_id=le.school_id AND ta.academic_year_id=le.academic_year_id AND ta.grade_level_id=le.grade_level_id AND ta.stream_id=le.stream_id AND ta.stream_id IS NOT NULL AND ta.learning_area_id=learner_learning_areas.learning_area_id JOIN staff_profiles sp ON sp.id=ta.staff_id WHERE sp.user_id='"+user.id+"' AND le.id=learner_learning_areas.enrollment_id AND le.school_id=learner_learning_areas.school_id AND le.status='active' AND (ta.pathway IS NULL OR ta.pathway=(SELECT l.pathway FROM learners l WHERE l.id=le.learner_id)))";
  if(name==="enrollments")return " AND "+staff+"ta.academic_year_id=learner_enrollments.academic_year_id AND ta.grade_level_id=learner_enrollments.grade_level_id AND (ta.stream_id IS NULL OR ta.stream_id=learner_enrollments.stream_id) AND (ta.term_id IS NULL OR ta.term_id IS (SELECT t.id FROM terms t WHERE t.academic_year_id=learner_enrollments.academic_year_id AND t.status='active' LIMIT 1)) )";
@@ -487,7 +493,7 @@ export async function onRequestGet({request,env}){
       // Keep the query tenant-scoped and aligned with the composite indexes
       // created in migration 0017; avoid a full-table scan across schools.
       const includeInactive=a.user.is_super_admin||url.searchParams.has("includeInactive");
-      const sql="SELECT id,school_id,grade_level_id,name,capacity,classroom,status FROM streams WHERE school_id=?"+(includeInactive?"":" AND status='active'")+" ORDER BY grade_level_id,name LIMIT 1000";
+      const sql="SELECT id,school_id,grade_level_id,name,capacity,classroom,status FROM streams WHERE school_id=?"+(includeInactive?"":" AND status='active'")+teacherFilter("streams",a.user)+" ORDER BY grade_level_id,name LIMIT 1000";
       const rows=await env.DB.prepare(sql).bind(schoolId).all();
       return json({ok:true,records:rows.results||[]});
     }
