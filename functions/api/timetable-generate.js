@@ -138,7 +138,7 @@ export async function onRequestPost({request,env}){
   const scopedRuns=(runRows.results||[]).map(run=>({...run,entries:(()=>{try{return JSON.parse(run.entries_json||"[]")}catch{return []}})()})).filter(run=>generationScope==="school"||run.entries.some(entry=>String(entry.grade_level_id)===String(targetGradeId)));
   if((scopedExisting.length||scopedRuns.length)&&b.confirm_replace!==true)return json({ok:false,requires_confirmation:true,existingEntries:scopedExisting.length,existingSessions:scopedRuns.length,error:"A timetable already exists for this selection. Confirm replacement to remove the existing timetable and generate a fresh one."},409);
   const occupied=(existingRows.results||[]).filter(x=>!(generationScope==="school"||String(x.grade_level_id)===String(targetGradeId))).map(x=>({...x,start:timeToMinutes(x.start_time),end:timeToMinutes(x.end_time)}));
-  const planned=[],unplaced=[],slotCache=new Map(),dailyLoads=new Map(),periodLoads=new Map(),tasks=[];
+  const planned=[],unplaced=[],slotCache=new Map(),dailyLoads=new Map(),doubleDayLoads=new Map(),periodLoads=new Map(),tasks=[];
   const canUse=(allocation,slot)=>{
    return !occupied.some(x=>{
     const overlap=slot.start<x.end&&slot.end>x.start;
@@ -197,17 +197,13 @@ export async function onRequestPost({request,env}){
      const distinctTeachers=bundle.members.every((member,index)=>!member.allocation.staff_id||bundle.members.slice(0,index).every(other=>String(other.allocation.staff_id||"")!==String(member.allocation.staff_id)));
      if(distinctTeachers&&candidate.every(x=>bundle.members.every(member=>canUse(member.allocation,x))))candidates.push(candidate);
     }
-    // Enforce the weekly spread rule per learning area. If double lessons are
-    // configured, each session for that learning area must occupy a different day.
-    // With double lessons set to zero, use every available teaching day first;
-    // repeat a day only when no unused day has a collision-free slot remaining.
-    const freshDayCandidates=candidates.filter(slots=>bundle.members.every(member=>(dailyLoads.get(member.key)||new Map()).get(slots[0].weekday)===undefined));
-    const requiresDistinctDays=bundle.members.some(member=>Number(member.allocation.double_lessons_per_week)>0);
-    if(requiresDistinctDays){
-     candidates=freshDayCandidates;
-    }else if(freshDayCandidates.length){
-     candidates=freshDayCandidates;
+    // Double sessions for each learning area must use distinct weekdays.
+    // Single lessons remain flexible and use unused days first where possible.
+    if(bundle.length===2){
+     candidates=candidates.filter(slots=>bundle.members.every(member=>!(doubleDayLoads.get(member.key)||new Set()).has(slots[0].weekday)));
     }
+    const freshDayCandidates=candidates.filter(slots=>bundle.members.every(member=>(dailyLoads.get(member.key)||new Map()).get(slots[0].weekday)===undefined));
+    if(freshDayCandidates.length)candidates=freshDayCandidates;
     // Prefer non-adjacent days and balance periods after the hard day-spread rule.
     const spreadScore=slots=>bundle.members.reduce((total,member)=>{
      const loads=dailyLoads.get(member.key)||new Map(),day=slots[0].weekday,dayLoad=loads.get(day)||0;
@@ -230,15 +226,22 @@ export async function onRequestPost({request,env}){
     }
     const bundle=remaining[selectedIndex],nextRemaining=remaining.slice(0,selectedIndex).concat(remaining.slice(selectedIndex+1));
     for(const slots of selectedOptions){
-     const added=[],loadSnapshots=[],periodSnapshots=[];
+     const added=[],loadSnapshots=[],doubleSnapshots=[],periodSnapshots=[];
      for(const member of bundle.members){
       const dailyLoad=dailyLoads.get(member.key),day=slots[0].weekday;
       loadSnapshots.push({dailyLoad,day,previous:dailyLoad.get(day)||0});dailyLoad.set(day,(dailyLoad.get(day)||0)+bundle.length);
+      if(bundle.length===2){
+       let doubleDays=doubleDayLoads.get(member.key);
+       if(!doubleDays){doubleDays=new Set();doubleDayLoads.set(member.key,doubleDays);}
+       doubleSnapshots.push({doubleDays,day,had:doubleDays.has(day)});
+       doubleDays.add(day);
+      }
       for(let slotIndex=0;slotIndex<slots.length;slotIndex++){const slot=slots[slotIndex],item={...member.allocation,...slot,lesson_session_id:member.sessionId,lesson_length:bundle.length,lesson_part:slotIndex+1};occupied.push({...item,weekday:item.weekday,start:item.start,end:item.end});groupPlanned.push(item);added.push(item);}
      }
      for(const slot of slots){const previous=periodLoads.get(slot.period)||0;periodSnapshots.push({period:slot.period,previous});periodLoads.set(slot.period,previous+bundle.members.length);}
      if(placeAll(nextRemaining))return true;
      for(const snapshot of loadSnapshots)snapshot.dailyLoad.set(snapshot.day,snapshot.previous);
+     for(const snapshot of doubleSnapshots)if(!snapshot.had)snapshot.doubleDays.delete(snapshot.day);
      for(const snapshot of periodSnapshots)snapshot.previous?periodLoads.set(snapshot.period,snapshot.previous):periodLoads.delete(snapshot.period);
      groupPlanned.splice(groupPlanned.length-added.length,added.length);occupied.splice(occupied.length-added.length,added.length);
      if(searchNodes>searchLimit)break;
