@@ -439,33 +439,9 @@ export async function onRequestGet({request,env}){
     // Keep the tenant catalogue synchronized on read as well as on school setup.
     // This repairs older schools and picks up new Super Admin catalogue entries
     // without resetting optional offering choices already made by the school.
-    if(name==="learning-areas"&&!a.user.is_super_admin){
-      // The active grade-level records are the authoritative source for what this
-      // school actually configured. Do not let legacy/stale school_levels_json
-      // labels hide the catalogue or prevent its synchronization.
-      const configured=await env.DB.prepare("SELECT DISTINCT curriculum,stage_code,school_level FROM grade_levels WHERE school_id=? AND is_active=1 AND curriculum IS NOT NULL AND trim(curriculum)<>''").bind(schoolId).all();
-      const byCurriculum=new Map();
-      for(const grade of configured.results||[]){
-        const curriculum=String(grade.curriculum||"").trim(),code=String(grade.stage_code||"").toUpperCase();
-        if(!curriculum)continue;
-        let level=String(grade.school_level||"").trim();
-        if(/cbe|cbc|competency/i.test(curriculum)){
-          if(/^PP[12]$/.test(code))level="Pre-Primary";
-          else if(/^G[1-6]$/.test(code))level="Primary";
-          else if(/^G[7-9]$/.test(code))level="Junior School";
-          else if(/^G1[0-2]$/.test(code))level="Senior School";
-        }else if(/8-4-4|844/i.test(curriculum)){
-          if(/^STD[1-8]$/.test(code))level="8-4-4 Primary";
-          else if(/^FORM[1-4]$/.test(code))level="8-4-4 Secondary";
-        }
-        if(!byCurriculum.has(curriculum))byCurriculum.set(curriculum,new Set());
-        if(level)byCurriculum.get(curriculum).add(level);
-      }
-      for(const [curriculum,levels] of byCurriculum){
-        const ordered=[...levels].sort(),key="learning-areas|"+schoolId+"|"+curriculum+"|"+JSON.stringify(ordered);
-        await cachedCatalogueSync(key,()=>syncSchoolLearningAreas(env.DB,schoolId,curriculum,ordered));
-      }
-    }
+    // Learning-area reads are intentionally read-only. Catalogue generation belongs to
+    // explicit school setup/configuration, not page reads; this keeps the portal fast
+    // and prevents every refresh from running a tenant-wide catalogue reconciliation.
     if(name==="settings"){
       const rows=await env.DB.prepare("SELECT setting_key,setting_value,updated_at FROM platform_settings ORDER BY setting_key").all();
       return json({ok:true,records:rows.results||[]});
@@ -642,7 +618,7 @@ export async function onRequestPost({request,env}){
       const grades=await env.DB.prepare("SELECT id,stage_code,school_level FROM grade_levels WHERE school_id=? AND curriculum=? AND is_active=1 AND id IN ("+placeholders+")").bind(schoolId,curriculum,...gradeIds).all();
       if((grades.results||[]).length!==gradeIds.length)return json({ok:false,error:"One or more selected classes are inactive or belong to another curriculum."},409);
       if(body.department_id){const department=await env.DB.prepare("SELECT id FROM school_departments WHERE id=? AND school_id=? AND status='active'").bind(String(body.department_id),schoolId).first();if(!department)return json({ok:false,error:"Choose an active department belonging to this school."},409);}
-      const phase=g=>{const code=String(g.stage_code||"").toUpperCase();if(/cbe|cbc|competency/i.test(curriculum)){if(/^PP[12]$/.test(code))return "Pre-Primary";if(/^G[1-6]$/.test(code))return "Primary";if(/^G[7-9]$/.test(code))return "Junior School";if(/^G1[0-2]$/.test(code))return "Senior School"}if(/8-4-4|844/i.test(curriculum)){if(/^STD[1-8]$/.test(code))return "Primary";if(/^(FORM|F)[1-4]$/.test(code))return "Secondary"}return String(g.school_level||"Other").toLowerCase()};
+      const phase=g=>{const code=String(g.stage_code||"").toUpperCase();let value="";if(/cbe|cbc|competency/i.test(curriculum)){if(/^PP[12]$/.test(code))value="Pre-Primary";else if(/^G[1-6]$/.test(code))value="Primary";else if(/^G[7-9]$/.test(code))value="Junior School";else if(/^G1[0-2]$/.test(code))value="Senior School"}if(!value&&/8-4-4|844/i.test(curriculum)){if(/^STD[1-8]$/.test(code))value="Primary";else if(/^(FORM|F)[1-4]$/.test(code))value="Secondary"}if(!value)value=String(g.school_level||"Other");return value.toLowerCase().replace(/\\s+/g," ").trim()};
       if(new Set((grades.results||[]).map(phase)).size!==1)return json({ok:false,error:"All selected classes must belong to the same curriculum school level."},400);
       const senior=(grades.results||[]).every(g=>/senior|secondary/i.test(String(g.school_level||""))||/^G1[0-2]$/.test(String(g.stage_code||"")));
       if(pathways.length&&(!senior||!/cbe|cbc|competency/i.test(curriculum)))return json({ok:false,error:"Pathways are available only for CBE Senior School."},400);
