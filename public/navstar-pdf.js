@@ -151,7 +151,7 @@ async function downloadWholeSchoolDaily(options){
   });
   return '<section class="day-page"><header><div class="school">'+escHtml(o.schoolName||"School")+'</div><div class="doc-title">WHOLE-SCHOOL DAILY TIMETABLE</div><div class="day-title">'+escHtml(day.label||day.name||"Day")+'</div><div class="meta">'+escHtml(o.termLabel||"")+' · '+escHtml(o.academicYearLabel||"")+'</div></header><table><thead><tr><th class="time-col">PERIOD / TIME</th>'+classes.map(cls=>'<th>'+escHtml(cls.label)+'</th>').join("")+'</tr></thead><tbody>'+rows.join("")+'</tbody></table><footer><span>Navstar Analytics · Whole-school timetable</span><span>'+escHtml(day.label||"Day")+' · Page '+(dayIndex+1)+' of '+days.length+'</span></footer></section>';
  }).join("");
- const holder=document.createElement("div");holder.style.cssText="position:fixed;left:-15000px;top:0;width:283mm;background:#fff;z-index:-1";
+ const holder=document.createElement("div");holder.style.cssText="position:absolute;left:0;top:0;width:283mm;background:#fff;z-index:2147483647;";
  const style=document.createElement("style");style.textContent=`
  @page{size:A4 landscape;margin:6mm}*{box-sizing:border-box}
  .day-page{width:283mm;height:196mm;padding:0;overflow:hidden;page-break-after:always;break-after:page;display:flex;flex-direction:column;background:#fff;font-family:Arial,Helvetica,sans-serif;color:#142b45}
@@ -169,7 +169,13 @@ async function downloadWholeSchoolDaily(options){
  holder.appendChild(style);holder.insertAdjacentHTML("beforeend",pages);document.body.appendChild(holder);
  const slug=("whole-school-daily-timetable-"+String(o.academicYearLabel||"").replace(/[^a-z0-9]+/gi,"-")+"-"+String(o.termLabel||"").replace(/[^a-z0-9]+/gi,"-")).toLowerCase().replace(/^-|-$/g,"");
  try{
-  await window.html2pdf().set({margin:[6,7,6,7],filename:(slug||"whole-school-daily-timetable")+".pdf",image:{type:"jpeg",quality:.99},html2canvas:{scale:2,useCORS:true,backgroundColor:"#ffffff",logging:false,scrollX:0,scrollY:0,windowWidth:holder.scrollWidth},jsPDF:{unit:"mm",format:"a4",orientation:"landscape",compress:true},pagebreak:{mode:["css","legacy"],avoid:["tr","th","td"]}}).from(holder).save();
+  // html2canvas can return a blank canvas when its source is positioned far outside the viewport.
+  // Keep the export surface in the viewport and wait for its layout before capture.
+  await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  if(document.fonts?.ready)await document.fonts.ready;
+  const firstPage=holder.querySelector(".day-page");
+  if(!firstPage||firstPage.getBoundingClientRect().width<100||firstPage.getBoundingClientRect().height<100)throw new Error("The whole-school timetable pages could not be laid out for PDF export.");
+  await window.html2pdf().set({margin:[6,7,6,7],filename:(slug||"whole-school-daily-timetable")+".pdf",image:{type:"jpeg",quality:.99},html2canvas:{scale:2,useCORS:true,backgroundColor:"#ffffff",logging:false,scrollX:0,scrollY:0,windowWidth:Math.max(holder.scrollWidth,document.documentElement.clientWidth)},jsPDF:{unit:"mm",format:"a4",orientation:"landscape",compress:true},pagebreak:{mode:["css","legacy"],avoid:["tr","th","td"]}}).from(holder).save();
  }finally{holder.remove()}
  return{pages:days.length,format:"A4 landscape PDF",downloaded:true};
 }
