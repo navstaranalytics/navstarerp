@@ -126,7 +126,11 @@ assert.ok(reportPortal.includes("refreshReportStreams();refreshReportSchemes();"
 assert.ok(reportPortal.includes("settingsReportCards"),"Report-card design and history must be available under School Settings.");
 assert.ok(reportPortal.includes('id="reportCardDesignForm"'),"Report-card design settings must render in the Settings workspace.");
 assert.ok(reportPortal.includes('id="generateSingleLearnerReportCard"'),"The report generator must offer a one-learner PDF action.");
-assert.ok(reportPortal.includes('await downloadGeneratedReportCards();message("reportCardGenerateNotice"'),"Class report generation must automatically download its PDF.");
+assert.ok(reportPortal.includes('await downloadGeneratedReportCards(pdfWindow);message("reportCardGenerateNotice"'),"Class report generation must prepare and trigger the PDF download.");
+assert.ok(reportPortal.includes("learnerRows=rows.map"),"Generated report cards must show a learner-by-learner register.");
+assert.ok(reportPortal.includes("loadReportCards([])"),"School Analytics must list saved report cards after reload.");
+assert.ok(reportPortal.includes('value="__ALL__"')||reportPortal.includes('allOption.value="__ALL__"'),"Assessment creation must offer all learning areas.");
+assert.ok(reportPortal.includes("refreshAssessmentIdentity"),"Assessment number and examination session must be generated automatically.");
 assert.ok(reportPortal.includes("data-download-history-report"),"Saved report cards must be listed with a download action in Settings.");
 const streamTransferApi=fs.readFileSync("functions/api/learner-stream-transfer.js","utf8");
 assert.ok(streamTransferApi.includes("learner_transfers"),"Stream transfers must be recorded in learner transfer history.");
