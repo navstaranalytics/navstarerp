@@ -1,10 +1,10 @@
 import { getAuthenticatedSession } from "./auth.js";
 const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
-const limited=user=>{const roles=(user.role_keys||[user.role_key]).map(r=>String(r||"").toLowerCase());return !user.is_super_admin&&!roles.some(r=>["school_admin","school_owner","principal","headteacher","deputy_principal","director_of_studies","deputy_director_of_studies","super_admin"].includes(r))&&roles.some(r=>["teacher","class_teacher","subject_teacher","senior_teacher","hod","head_of_department"].includes(r))};
+const limited=user=>{const roles=(user.role_keys||[user.role_key]).map(r=>String(r||"").toLowerCase());return !user.is_super_admin&&!roles.some(r=>["school_admin","school_administrator","school_owner","principal","headteacher","deputy_principal","director_of_studies","deputy_director_of_studies","super_admin"].includes(r))&&roles.some(r=>["teacher","class_teacher","subject_teacher","senior_teacher","hod","head_of_department"].includes(r))};
 export async function onRequestGet({request,env}){
  if(!env.DB)return json({ok:false,error:"Database unavailable."},503);
  const user=await getAuthenticatedSession(request,env);if(!user)return json({ok:false,error:"Sign in to continue."},401);
- if(!user.is_super_admin&&!user.permissions?.includes("assessments.manage"))return json({ok:false,error:"You do not have permission to access marking allocations."},403);
+ if(!user.is_super_admin&&!user.permissions?.includes("assessments.manage")&&!user.permissions?.includes("assessments.view"))return json({ok:false,error:"You do not have permission to access marking allocations."},403);
  const schoolId=user.is_super_admin?new URL(request.url).searchParams.get("schoolId"):user.school_id;
  if(!schoolId||(!user.is_super_admin&&schoolId!==user.school_id))return json({ok:false,error:"School context is required."},400);
  try{
