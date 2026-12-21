@@ -20,15 +20,16 @@ export async function onRequestPost({request,env}){
   if(!current.stream_id)return json({ok:false,error:"This learner is not currently assigned to a stream."},409);
   if(current.stream_id===targetStreamId)return json({ok:false,error:"Choose a different destination stream."},400);
   const [source,target]=await Promise.all([
-   env.DB.prepare("SELECT id,name,status,grade_level_id FROM streams WHERE id=? AND school_id=?").bind(current.stream_id,schoolId).first(),
+   env.DB.prepare("SELECT id,name,status,grade_level_id,capacity FROM streams WHERE id=? AND school_id=?").bind(current.stream_id,schoolId).first(),
    env.DB.prepare("SELECT id,name,status,grade_level_id FROM streams WHERE id=? AND school_id=?").bind(targetStreamId,schoolId).first()
   ]);
   if(!source)return json({ok:false,error:"The learner's current stream could not be found."},404);
   if(!target||target.status!=="active")return json({ok:false,error:"Choose an active destination stream."},400);
   if(target.grade_level_id!==current.grade_level_id)return json({ok:false,error:"Learners can only be transferred to another stream in the same class. Use the class progression workflow to change grade."},400);
+  const targetCount=Number((await env.DB.prepare("SELECT COUNT(*) AS total FROM learner_enrollments WHERE school_id=? AND stream_id=? AND status='active' AND academic_year_id=? AND id<>?").bind(schoolId,target.id,current.academic_year_id,current.id).first())?.total||0);
+  if(Number(target.capacity||0)>0&&targetCount>=Number(target.capacity))return json({ok:false,error:"The destination stream has reached its configured learner capacity."},409);
   const duplicate=await env.DB.prepare("SELECT id FROM learner_enrollments WHERE school_id=? AND learner_id=? AND academic_year_id=? AND status='active' AND id<>? LIMIT 1").bind(schoolId,current.learner_id,current.academic_year_id,current.id).first();
   if(duplicate)return json({ok:false,error:"Another active enrolment exists for this learner and academic year. Review the learner's enrolment before transferring."},409);
-  const now= new Date().toISOString();
   const transferId=crypto.randomUUID();
   const detail=JSON.stringify({type:"stream_transfer",from_stream_id:source.id,from_stream:source.name,to_stream_id:target.id,to_stream:target.name,academic_year_id:current.academic_year_id,reason});
   await env.DB.batch([
