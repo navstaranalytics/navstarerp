@@ -136,7 +136,7 @@ async function schoolScope(request,user,cfg){
   if(!user.is_super_admin&&requested&&requested!==user.school_id)return {error:json({ok:false,error:"You cannot access another school's workspace."},403)};
   return {schoolId};
 }
-function teacherLimited(user){const roles=user.role_keys||[user.role_key];return !user.is_super_admin&&roles.some(r=>["teacher","class_teacher"].includes(r))&&!user.permissions.includes("academics.manage")&&!user.permissions.includes("allocations.manage")}
+function teacherLimited(user){const roles=user.role_keys||[user.role_key];return !user.is_super_admin&&roles.some(r=>["teacher","class_teacher","subject_teacher","senior_teacher","hod","head_of_department"].includes(r))&&!user.permissions.includes("academics.manage")&&!user.permissions.includes("allocations.manage")}
 
 async function validateCompetencyRecord(db,name,schoolId,values,user){
  const one=async(table,recordId)=>recordId?db.prepare("SELECT * FROM "+table+" WHERE id=? AND school_id=?").bind(recordId,schoolId).first():null;
@@ -182,7 +182,7 @@ async function ensureGradeBoundaryScope(db){
 async function validateAssessmentLearner(db,schoolId,assessmentId,learnerId){
  const assessment=await db.prepare("SELECT a.academic_year_id,a.term_id,a.grade_level_id,a.stream_id,a.learning_area_id,a.pathway,a.max_score,la.is_mandatory,la.subject_type FROM assessments a JOIN learning_areas la ON la.id=a.learning_area_id AND la.school_id=a.school_id WHERE a.id=? AND a.school_id=?").bind(assessmentId,schoolId).first();
  if(!assessment)return {error:"The selected examination or learning area does not belong to this school."};
- const enrollment=await db.prepare("SELECT le.id,l.pathway FROM learner_enrollments le JOIN learners l ON l.id=le.learner_id AND l.school_id=le.school_id WHERE le.school_id=? AND le.learner_id=? AND le.academic_year_id=? AND le.grade_level_id=? AND le.stream_id IS ? AND le.status='active' AND (? IS NULL OR l.pathway=?) LIMIT 1").bind(schoolId,learnerId,assessment.academic_year_id,assessment.grade_level_id,assessment.stream_id||null,assessment.pathway||null,assessment.pathway||null).first();
+ const enrollment=await db.prepare("SELECT le.id,l.pathway FROM learner_enrollments le JOIN learners l ON l.id=le.learner_id AND l.school_id=le.school_id WHERE le.school_id=? AND le.learner_id=? AND le.academic_year_id=? AND le.grade_level_id=? undefined LIMIT 1").bind(schoolId,learnerId,assessment.academic_year_id,assessment.grade_level_id,(? IS NULL OR le.stream_id=?) AND le.status='active' AND (? IS NULL OR l.pathway=?)).first();
  if(!enrollment)return {error:"This learner is not actively enrolled in the selected class and stream for this examination."};
  const selection=await db.prepare("SELECT status FROM learner_learning_areas WHERE school_id=? AND enrollment_id=? AND learner_id=? AND learning_area_id=? LIMIT 1").bind(schoolId,enrollment.id,learnerId,assessment.learning_area_id).first();
  const mandatory=Number(assessment.is_mandatory)===1||String(assessment.subject_type||"").toLowerCase()==="mandatory";
