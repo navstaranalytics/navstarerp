@@ -1109,6 +1109,15 @@ export async function onRequestPatch({request,env}){
     let submitted;try{submitted=await request.clone().json()}catch{submitted={}}
     const allowedFields=new Set(["name","code","is_active","subject_type","is_mandatory","weekly_lessons","double_lessons_per_week","department_id","pathway"]);
     if(!Object.keys(submitted).length||Object.keys(submitted).some(k=>!allowedFields.has(k)))return json({ok:false,error:"Only learning-area details and school offering settings can be changed here."},403);
+    if(submitted.weekly_lessons!==undefined||submitted.double_lessons_per_week!==undefined){
+      const current=await env.DB.prepare("SELECT weekly_lessons,double_lessons_per_week FROM learning_areas WHERE id=? AND school_id=?").bind(recordId,a.user.school_id).first();
+      if(!current)return json({ok:false,error:"Learning area not found in this school."},404);
+      const weekly=submitted.weekly_lessons===undefined?Number(current.weekly_lessons||3):Number(submitted.weekly_lessons);
+      const doubles=submitted.double_lessons_per_week===undefined?Number(current.double_lessons_per_week||0):Number(submitted.double_lessons_per_week);
+      if(!Number.isInteger(weekly)||weekly<1||weekly>14||!Number.isInteger(doubles)||doubles<0||doubles>7||doubles*2>weekly)return json({ok:false,error:"Weekly lessons must be 1–14, and double lessons must fit within that weekly total."},400);
+      if(submitted.weekly_lessons!==undefined)submitted.weekly_lessons=weekly;
+      if(submitted.double_lessons_per_week!==undefined)submitted.double_lessons_per_week=doubles;
+    }
     if(submitted.pathway!==undefined){const paths=learningAreaPathways(submitted.pathway);if(paths.some(p=>!["stem","social sciences","arts and sports science"].includes(p)))return json({ok:false,error:"Choose valid CBE Senior School pathways."},400);const area=await env.DB.prepare("SELECT curriculum,stage_code FROM learning_areas WHERE id=? AND school_id=?").bind(recordId,a.user.school_id).first();if(paths.length&&(!/cbe|cbc|competency/i.test(String(area?.curriculum||""))||!/^G1[0-2]$/.test(String(area?.stage_code||""))))return json({ok:false,error:"Pathways can only be assigned to CBE Senior School learning areas."},400);submitted.pathway=paths.length?JSON.stringify(paths):null;}
     if(submitted.department_id){
       const schoolId=a.user.is_super_admin?(new URL(request.url).searchParams.get("schoolId")||""):a.user.school_id;
