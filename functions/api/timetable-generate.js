@@ -39,6 +39,7 @@ export async function onRequestPost({request,env}){
   const gradeRows=await env.DB.prepare("SELECT id,stage_name AS grade_name,curriculum,stage_code,school_level FROM grade_levels WHERE school_id=? AND is_active=1 ORDER BY stage_order,stage_name").bind(schoolId).all();
   let grades=gradeRows.results||[];
   const generationScope=String(b.generation_scope||"school"),targetGradeId=String(b.target_grade_level_id||"");
+  const combinedClassTimetable=b.combined_class_timetable===true||b.combined_class_timetable===1||b.combined_class_timetable==="1";
   if(!["school","class"].includes(generationScope))return json({ok:false,error:"Choose whole-school or specific-class timetable generation."},400);
   if(generationScope==="class"){if(!targetGradeId)return json({ok:false,error:"Select the class whose timetable should be generated."},400);grades=grades.filter(x=>x.id===targetGradeId);if(!grades.length)return json({ok:false,error:"The selected class is not active in this school."},404);}
   if(!grades.length)return json({ok:false,error:"No active classes are configured for this school."},409);
@@ -79,7 +80,6 @@ export async function onRequestPost({request,env}){
    }
   }
   const parallelPairs=new Set(parallelGroups.flatMap(g=>g.left.flatMap(x=>g.right.map(y=>[x,y].sort().join("|")))));
-  const combinedClassTimetable=b.combined_class_timetable===true||b.combined_class_timetable===1||b.combined_class_timetable==="1";
   if(!combinedClassTimetable){
    const gradeIds=[...new Set(allocations.filter(x=>!x.stream_id).map(x=>x.grade_level_id))];
    if(gradeIds.length){
