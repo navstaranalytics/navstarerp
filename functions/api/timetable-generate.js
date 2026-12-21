@@ -48,9 +48,25 @@ export async function onRequestPost({request,env}){
   }
   if(!allocations.length)return json({ok:false,error:"No active teacher allocations were found for this academic year and term. Set up teacher allocations first."},409);
   const rawOptionBlocks=Array.isArray(b.parallel_subject_groups)?b.parallel_subject_groups:[];
-  const optionalIds=new Set(allocations.filter(x=>Number(x.is_mandatory)===0||/optional|elective/i.test(String(x.subject_type||""))).map(x=>String(x.learning_area_id)));
-  const parallelGroups=rawOptionBlocks.map(g=>({left:[...new Set((Array.isArray(g?.left)?g.left:[]).map(String))],right:[...new Set((Array.isArray(g?.right)?g.right:[]).map(String))]})).filter(g=>g.left.length&&g.right.length);
-  if(parallelGroups.some(g=>[...g.left,...g.right].some(id=>!optionalIds.has(id))))return json({ok:false,error:"Option blocks can contain optional/elective learning areas only. Remove any compulsory learning area and try again."},400);
+  const parallelGroups=rawOptionBlocks.map(g=>({left:[...new Set((Array.isArray(g?.left)?g.left:[]).map(String).filter(Boolean))],right:[...new Set((Array.isArray(g?.right)?g.right:[]).map(String).filter(Boolean))]})).filter(g=>g.left.length&&g.right.length);
+  const optionAreaIds=[...new Set(parallelGroups.flatMap(g=>[...g.left,...g.right]))];
+  if(optionAreaIds.length){
+   const areaRows=await env.DB.prepare("SELECT id,name,subject_type,is_mandatory,is_active FROM learning_areas WHERE school_id=? AND id IN ("+optionAreaIds.map(()=>"?").join(",")+")").bind(schoolId,...optionAreaIds).all();
+   const areasById=new Map((areaRows.results||[]).map(x=>[String(x.id),x]));
+   const unknownAreas=optionAreaIds.filter(id=>!areasById.has(id)||Number(areasById.get(id).is_active)===0);
+   if(unknownAreas.length)return json({ok:false,error:"One or more selected learning areas are no longer active in this school. Refresh the learning-area list and select them again."},400);
+   const compulsoryAreas=optionAreaIds.map(id=>areasById.get(id)).filter(area=>{
+    const flag=String(area.is_mandatory??"").trim().toLowerCase();
+    const type=String(area.subject_type||"").trim().toLowerCase();
+    const explicitlyMandatory=["1","true","yes","mandatory"].includes(flag)||/mandatory|compulsory|(^|\\s)core($|\\s)/i.test(type);
+    const explicitlyOptional=["0","false","no"].includes(flag)||/optional|elective/i.test(type);
+    return explicitlyMandatory||!explicitlyOptional;
+   });
+   if(compulsoryAreas.length){
+    const names=compulsoryAreas.map(x=>String(x.name||"Learning area")).join(", ");
+    return json({ok:false,error:"These selected learning areas are marked compulsory in the school's curriculum settings and cannot be combined as optional blocks: "+names+". Check their Learning Area settings if any are incorrectly classified."},400);
+   }
+  }
   const parallelPairs=new Set(parallelGroups.flatMap(g=>g.left.flatMap(x=>g.right.map(y=>[x,y].sort().join("|")))));
   const combinedClassTimetable=b.combined_class_timetable===true||b.combined_class_timetable===1||b.combined_class_timetable==="1";
   if(!combinedClassTimetable){
