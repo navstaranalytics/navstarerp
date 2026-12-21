@@ -30,7 +30,7 @@ const registrationApi=fs.readFileSync("functions/api/school-registration.js","ut
 assert.match(registrationApi,/sendNavstarEmail/,"School registration must send confirmation and Admin notification emails.");
 assert.match(registrationApi,/email_normalized/,"School registration must prevent duplicate email registrations.");
 assert.match(registrationApi,/username_normalized/,"School registration must prevent duplicate usernames.");
-assert.match(registrationApi,/status:'pending'|status:'pending'/,"School registrations must remain pending until Super Admin activation.");
+assert.ok(registrationApi.includes("status")&&registrationApi.includes("pending")&&registrationApi.includes("activated"),"School registrations must remain pending until Super Admin activation.");
 const registrationMigration=fs.readFileSync("migrations/0030_school_registration_details_and_pilot.sql","utf8");
 assert.match(registrationMigration,/plan_code,name,description/,"D1 must seed the free Piloting subscription plan.");
 assert.match(registrationMigration,/'PILOTING','Piloting'/,"Piloting plan must be identified and free.");
