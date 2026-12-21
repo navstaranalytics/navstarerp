@@ -1100,8 +1100,28 @@ async function loadTimetableArchive(){
     const teacherItems=selected.map(x=>{const gradeName=gradeNames.get(String(x.grade_level_id||""))||x.grade_name||"Class",streamName=streamNames.get(String(x.stream_id||""))||x.stream_name||"";return {...x,period:periodByTime.get(String(x.start_time||"")+"|"+String(x.end_time||"")),learning_area:x.learning_area||x.learning_area_name||"Learning area",teacher_class_label:gradeName+(streamName?" · "+streamName:"")}}).sort((a,b)=>Number(a.weekday)-Number(b.weekday)||String(a.start_time).localeCompare(String(b.start_time)));
     const days=[...new Set(teacherItems.map(x=>Number(x.weekday)))].sort((a,b)=>a-b).map(value=>({value,label:dayNames[value]||"Day"}));
     const periods=slots.map((x,i)=>({number:i+1,start:x.start,end:x.end}));
+    const toMinutes=value=>{const [h,m]=String(value||"08:00").split(":").map(Number);return h*60+m};
+    const fmt=value=>String(Math.floor(value/60)%24).padStart(2,"0")+":"+String(value%60).padStart(2,"0");
+    const teacherBreakMap=new Map();
+    const scheduleKeys=new Set(selected.map(x=>{const grade=gradeRecords.find(g=>String(g.id)===String(x.grade_level_id||""));return String(x._year||"")+"|"+String(x._term||"")+"|"+String(x.grade_level_id||"")+"|"+timetableProfileForGrade(grade)}));
+    for(const scheduleKey of scheduleKeys){
+     const parts=scheduleKey.split("|"),gradeId=parts[2],profile=parts[3],source=selected.find(x=>String(x.grade_level_id||"")===gradeId),schedule=(source?._config?.stage_schedules||{})[profile]||{},breakRows=(schedule.breaks||[]).slice().sort((x,y)=>Number(x.after_period)-Number(y.after_period));
+     let cursor=toMinutes(schedule.start_time||"08:00");const count=Math.max(1,Math.min(20,Number(schedule.lessons_per_day)||12)),duration=Math.max(25,Number(schedule.period_minutes)||40);
+     for(let n=1;n<=count;n++){
+      cursor+=duration;
+      const br=breakRows.find(x=>Number(x.after_period)===n);
+      if(br){
+       const breakStart=cursor,breakEnd=cursor+Math.max(0,Number(br.duration_minutes)||0),label=String(br.label||br.type||br.name||"Break");
+       const afterPeriod=periods.filter(slot=>toMinutes(slot.end)<=breakStart).length;
+       const key=[label.toLowerCase(),fmt(breakStart),fmt(breakEnd)].join("|");
+       if(!teacherBreakMap.has(key))teacherBreakMap.set(key,{label,start:fmt(breakStart),end:fmt(breakEnd),after_period:afterPeriod});
+       cursor=breakEnd;
+      }
+     }
+    }
+    const teacherBreaks=[...teacherBreakMap.values()].sort((x,y)=>toMinutes(x.start)-toMinutes(y.start));
     open.disabled=true;const oldLabel=open.textContent;open.textContent="Preparing teacher timetable…";
-    try{const schoolLabel=$("schoolName")?.textContent||"School";await window.NavstarPDF.downloadTimetable({title:"TEACHER "+teacherName.toLocaleUpperCase(),heading:"WEEKLY TEACHING TIMETABLE",schoolName:schoolLabel,classLabel:"TEACHER "+teacherName.toLocaleUpperCase(),teacherName,teacherTimetable:true,days,periods,breaks:[],items:teacherItems,footerNote:"Navstar Systems · Teacher teaching assignments"});message("autoTimetableNotice","Teacher timetable prepared with all allocated classes and learning areas.");}
+    try{const schoolLabel=$("schoolName")?.textContent||"School";await window.NavstarPDF.downloadTimetable({title:"TEACHER "+teacherName.toLocaleUpperCase(),heading:"WEEKLY TEACHING TIMETABLE",schoolName:schoolLabel,classLabel:"TEACHER "+teacherName.toLocaleUpperCase(),teacherName,teacherTimetable:true,days,periods,breaks:teacherBreaks,items:teacherItems,footerNote:"Navstar Systems · Teacher teaching assignments"});message("autoTimetableNotice","Teacher timetable prepared with all allocated classes, learning areas, breaks, lunch and games.");}
     catch(error){message("autoTimetableNotice",error.message||"The teacher timetable could not be prepared.",true)}
     finally{open.disabled=false;open.textContent=oldLabel}
     return;
