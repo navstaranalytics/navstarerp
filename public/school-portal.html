@@ -1090,11 +1090,11 @@ async function loadTimetableArchive(){
    const generated=new Date(run.created_at).toLocaleString(),schoolName=$("schoolName")?.textContent||"School";
    for(const group of groups.values()){
     const items=group.items,profileSchedule=(cfg.stage_schedules||{})[group.profile]||{},breaks=Array.isArray(profileSchedule.breaks)?profileSchedule.breaks:(Array.isArray(cfg.breaks)?cfg.breaks:[]);
-    const periods=[...new Map(items.map(x=>[x.start_time+"|"+x.end_time,{start:x.start_time,end:x.end_time}])).values()].sort((a,b)=>a.start.localeCompare(b.start));
+    const periods=[...new Map(items.map(x=>{const periodNo=Number(x.period)||null;return[periodNo?"P"+periodNo:x.start_time+"|"+x.end_time,{period:periodNo,start:x.start_time,end:x.end_time}]})).values()].sort((a,b)=>(a.period||999)-(b.period||999)||a.start.localeCompare(b.start));
     const breakMap=new Map(breaks.map(x=>[Number(x.after_period),x])),cols=[{period:0,label:"Day"}];
-    periods.forEach((p,i)=>{const n=i+1;cols.push({period:n,label:n+" · "+p.start+"–"+p.end});if(breakMap.has(n))cols.push({period:"b"+n,label:(breakMap.get(n).label||"Break")})});
+    periods.forEach((p,i)=>{const n=p.period||i+1;cols.push({period:n,label:n+" · "+p.start+"–"+p.end});if(breakMap.has(n))cols.push({period:"b"+n,label:(breakMap.get(n).label||"Break")})});
     const matrix=[cols.map(c=>c.label)];
-    for(let day=1;day<=7;day++){if(!items.some(x=>Number(x.weekday)===day))continue;const line=[days[day]];periods.forEach((p,i)=>{const x=items.find(v=>Number(v.weekday)===day&&v.start_time===p.start&&v.end_time===p.end);line.push(x?(x.learning_area||"—")+"\n"+(x.teacher_code||"Teacher"):"");const br=breakMap.get(i+1);if(br)line.push((br.label||"Break")+"\n"+Number(br.duration_minutes||0)+" min")});matrix.push(line)}
+    for(let day=1;day<=7;day++){if(!items.some(x=>Number(x.weekday)===day))continue;const line=[days[day]];periods.forEach((p,i)=>{const x=items.find(v=>Number(v.weekday)===day&&v.start_time===p.start&&v.end_time===p.end);line.push(x?(x.learning_area||"—")+"\n"+(x.teacher_code||"Teacher"):"");const br=breakMap.get(p.period||i+1);if(br)line.push((br.label||"Break")+"\n"+Number(br.duration_minutes||0)+" min")});matrix.push(line)}
     const title=group.grade+" · "+group.stream;
     await window.NavstarPDF.downloadLandscape({title,subtitle:"Weekly timetable",schoolName,generatedAt:generated,compactTimetable:true,footerNote:"Navstar Systems · Generated "+generated,sections:[{heading:"Weekly lesson schedule",header:true,rows:matrix}]});
    }
