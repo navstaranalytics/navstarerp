@@ -129,6 +129,29 @@ async function downloadTimetable(options){
 }
 
 
+
+async function downloadTimetableImages(popup,filename,selector){
+ if(!popup||popup.closed)throw new Error("The timetable preview is unavailable.");
+ await loadPdfLibrary("https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js",()=>typeof window.html2canvas==="function");
+ await loadPdfLibrary("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js",()=>!!window.jspdf?.jsPDF);
+ await new Promise(resolve=>popup.requestAnimationFrame(()=>popup.requestAnimationFrame(resolve)));
+ if(popup.document.fonts?.ready)await popup.document.fonts.ready;
+ const pages=[...popup.document.querySelectorAll(selector||"main.page, .day-page")];
+ if(!pages.length)throw new Error("No timetable pages were found to convert into PDF.");
+ const doc=new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a4",compress:true});
+ const pw=297,ph=210,margin=4;
+ for(let i=0;i<pages.length;i++){
+  const el=pages[i],canvas=await window.html2canvas(el,{scale:2,backgroundColor:"#ffffff",useCORS:true,allowTaint:false,logging:false,windowWidth:Math.max(el.scrollWidth,el.clientWidth),windowHeight:Math.max(el.scrollHeight,el.clientHeight)});
+  if(!canvas.width||!canvas.height)throw new Error("A timetable page could not be rendered for PDF.");
+  if(i)doc.addPage("a4","landscape");
+  const ratio=Math.min((pw-margin*2)/canvas.width,(ph-margin*2)/canvas.height),w=canvas.width*ratio,h=canvas.height*ratio,x=(pw-w)/2,y=(ph-h)/2;
+  doc.addImage(canvas.toDataURL("image/jpeg",.96),"JPEG",x,y,w,h,undefined,"FAST");
+  canvas.width=1;canvas.height=1;
+ }
+ const name=String(filename||"Navstar-timetable").replace(/[^a-z0-9_-]+/gi,"-");
+ doc.save(name+".pdf");return{pages:pages.length,filename:name+".pdf"};
+}
+
 async function downloadWholeSchoolDaily(options){
  const o=options||{},days=o.days||[],periods=o.periods||[],breaks=o.breaks||[],items=o.items||[],classes=o.classes||[];
  if(!days.length||!periods.length||!classes.length)throw new Error("The whole-school timetable needs saved lessons, teaching days and class/stream records.");
@@ -159,5 +182,5 @@ async function downloadWholeSchoolDaily(options){
  return{pages:days.length,format:"A4 landscape HTML print-to-PDF",previewReady:true};
 }
 
-window.NavstarPDF={download,downloadLandscape,downloadTimetable,downloadWholeSchoolDaily};
+window.NavstarPDF={download,downloadLandscape,downloadTimetable,downloadWholeSchoolDaily,downloadTimetableImages};
 })();
