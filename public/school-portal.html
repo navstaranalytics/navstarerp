@@ -1092,8 +1092,13 @@ async function loadAcademicSetup(){
   window.navstarLearnerEnrollmentSelect=$("learnerElectiveForm")?.elements.namedItem("enrollment_id");
   window.navstarLearnerAreaSelect=$("learnerElectiveForm")?.elements.namedItem("learning_area_id");
   const resourceNames=["years","terms","grades","streams","learning-areas","staff","departments","grading-schemes","grade-boundaries","learners","enrollments","learner-learning-areas"];
-  // Load grades first: the grades endpoint reconciles the school's enabled curricula and creates any missing grade records. Only after that completes should the learning-area request run, otherwise a new or recently reconfigured school can receive an empty catalogue due to a race between the two requests.
-  const gradeSync=await api("/api/data/grades?schoolId="+encodeURIComponent(schoolId)+"&includeInactive=1").catch(error=>({ok:false,error:error.message}));
+  // Load grades and the other academic resources concurrently. The old
+  // sequential dependency made the whole setup screen wait on grade sync.
+  const gradeRequest=api("/api/data/grades?schoolId="+encodeURIComponent(schoolId)+"&includeInactive=1").catch(error=>({ok:false,error:error.message}));
+  const otherResources=resourceNames.filter(x=>x!=="grades");
+  const settledPromise=Promise.allSettled(otherResources.map(x=>api("/api/data/"+x+"?schoolId="+encodeURIComponent(schoolId))));
+  const [gradeResult,settled]=await Promise.all([Promise.allSettled([gradeRequest]),settledPromise]);
+  const gradeSync=gradeResult[0].status==="fulfilled"?gradeResult[0].value:{ok:false,error:String(gradeResult[0].reason?.message||"Could not load grades.")};
   const levelStatus=$("learningAreaLevelsSummary");
   if(levelStatus){
    if(!gradeSync||gradeSync.ok===false)levelStatus.innerHTML='<div class="notice error">Confirmed classes could not be loaded: '+esc(gradeSync?.error||"Please refresh and try again.")+'</div>';
@@ -1104,11 +1109,9 @@ async function loadAcademicSetup(){
      else if(/8-4-4|844/i.test(curr)){if(/^STD[1-8]$/.test(code))level="Primary";else if(/^(FORM|F)[1-4]$/.test(code))level="Secondary"}
      const key=curr+"|"+level;if(!groups.has(key))groups.set(key,{curriculum:curr,level,classes:[]});groups.get(key).classes.push(schoolGradeLabel(g));
     }
-    levelStatus.innerHTML=groups.size?'<div class="muted">Confirmed classes loaded. Learning-area counts will appear when the catalogue finishes loading.</div><div class="tablewrap"><table><thead><tr><th>Curriculum</th><th>School level</th><th>Confirmed classes</th></tr></thead><tbody>'+[...groups.values()].map(g=>'<tr><td>'+esc(g.curriculum)+'</td><td>'+esc(g.level)+'</td><td>'+esc([...new Set(g.classes)].join(", "))+'</td></tr>').join("")+'</tbody></table></div>':'<div class="empty">No active classes are confirmed yet. Confirm the school curriculum and levels in School Settings.</div>';
+    levelStatus.innerHTML=groups.size?'<div class="muted">Confirmed classes loaded.</div><div class="tablewrap"><table><thead><tr><th>Curriculum</th><th>School level</th><th>Confirmed classes</th></tr></thead><tbody>'+[...groups.values()].map(g=>'<tr><td>'+esc(g.curriculum)+'</td><td>'+esc(g.level)+'</td><td>'+esc([...new Set(g.classes)].join(", "))+'</td></tr>').join("")+'</tbody></table></div>':'<div class="empty">No active classes are confirmed yet. Confirm the school curriculum and levels in School Settings.</div>';
    }
   }
-  const otherResources=resourceNames.filter(x=>x!=="grades");
-  const settled=await Promise.allSettled(otherResources.map(x=>api("/api/data/"+x+(x==="learning-areas"?"?schoolId="+encodeURIComponent(schoolId):"?schoolId="+encodeURIComponent(schoolId)))));
   const cache={years:window.currentAcademicYears,terms:window.currentAcademicTerms,grades:window.currentSchoolGrades,streams:window.currentStreams,"learning-areas":window.currentLearningAreas,staff:window.currentSchoolStaff,departments:window.currentSchoolDepartments,"learner-learning-areas":window.currentLearnerLearningAreas,"grading-schemes":window.currentGradingSchemes,"grade-boundaries":window.currentGradeBoundaries,learners:window.currentLearners,enrollments:window.currentEnrollments};const loaded={},failed=[];resourceNames.forEach((name,index)=>{const item=name==="grades"?{status:"fulfilled",value:gradeSync}:settled[otherResources.indexOf(name)];if(item.status==="fulfilled"&&item.value&&item.value.ok!==false)loaded[name]=item.value;else{const previous=cache[name];loaded[name]={records:Array.isArray(previous)?previous:[]};const reason=item.status==="rejected"?String(item.reason?.message||"Could not load"):String(item.value?.error||"The server did not return a successful response");failed.push(name+": "+reason)}});const areasLoadFailed=failed.some(x=>x.startsWith("learning-areas:"));
   const years=loaded.years,terms=loaded.terms,grades=loaded.grades,streams=loaded.streams,areas=loaded["learning-areas"],staff=loaded.staff,schemes=loaded["grading-schemes"],boundaries=loaded["grade-boundaries"],learners=loaded.learners,enrollments=loaded.enrollments;
   const sets={years:years.records||[],terms:terms.records||[],grades:grades.records||[],streams:streams.records||[],areas:areas.records||[],staff:staff.records||[],departments:loaded.departments.records||[],learnerAreas:loaded["learner-learning-areas"].records||[],schemes:schemes.records||[],boundaries:boundaries.records||[],learners:learners.records||[],enrollments:enrollments.records||[]};
