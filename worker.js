@@ -76,7 +76,7 @@ export default {
     const legacyToClean={"/login.html":"/login","/setup-admin.html":"/setup-admin","/setup-database.html":"/setup-database","/school-portal.html":"/school-portal","/super-admin.html":"/super-admin"};
     if(legacyToClean[url.pathname]&&!url.pathname.startsWith("/api/"))return Response.redirect(new URL(legacyToClean[url.pathname]+url.search,url),301);
     const route=url.pathname;
-    if (route.startsWith("/api/") && !["/api/auth/login","/api/auth/me","/api/auth/logout","/api/health","/api/setup-status","/api/setup-database"].includes(route)) {
+    if (route.startsWith("/api/") && !["/api/auth/login","/api/auth/me","/api/auth/logout","/api/health","/api/setup-status","/api/setup-database","/api/school-registration"].includes(route)) {
       const policySession = await getAuthenticatedSession(request, env);
       if (policySession && !policySession.is_super_admin) {
         const mode = policySession.access_mode || "full";
