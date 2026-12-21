@@ -120,12 +120,12 @@ const reportGenerator=fs.readFileSync("functions/api/report-card-generate.js","u
 assert.ok(reportGenerator.includes("Published reports are protected from draft regeneration"),"Draft generation must not silently overwrite published reports.");
 assert.ok(reportGenerator.includes("COALESCE(st.name,''),l.last_name,l.first_name"),"Class report cards must be grouped by stream and learner.");
 assert.ok(reportGenerator.includes("(? IS NULL OR a.stream_id IS NULL OR a.stream_id IS ?)"),"Class report generation must include marks from every stream in the selected class.");
-assert.ok(reportPortal.includes("Refresh latest data &amp; Download PDF"),"Report-card PDF download must refresh saved marks and learner details.");
+assert.ok(fs.readFileSync("public/school-portal.html","utf8").includes("Refresh latest data &amp; Download PDF"),"Report-card PDF download must refresh saved marks and learner details.");
 const streamTransferApi=fs.readFileSync("functions/api/learner-stream-transfer.js","utf8");
 assert.ok(streamTransferApi.includes("learner_transfers"),"Stream transfers must be recorded in learner transfer history.");
 assert.ok(streamTransferApi.includes("learner.stream_transferred"),"Stream transfers must be audited.");
-assert.ok(workerSource.includes("onRequestPost as learnerStreamTransferPost"),"The Worker must import the learner stream-transfer endpoint.");
-assert.ok(workerSource.includes('route === "/api/learner-stream-transfer"'),"The Worker must route learner stream transfers.");
+assert.ok(fs.readFileSync("worker.js","utf8").includes("onRequestPost as learnerStreamTransferPost"),"The Worker must import the learner stream-transfer endpoint.");
+assert.ok(fs.readFileSync("worker.js","utf8").includes('route === "/api/learner-stream-transfer"'),"The Worker must route learner stream transfers.");
 assert.ok(fs.readFileSync("functions/api/data.js","utf8").includes("Class "+grade.stage_name+" was removed from active school setup."),"Class removal must archive linked records rather than block deletion.");
 assert.ok(fs.readFileSync("functions/api/data.js","utf8").includes("Stream "+stream.name+" was removed from active choices."),"Stream removal must archive linked records rather than block deletion.");
 const reportPortal=fs.readFileSync("public/school-portal.html","utf8");
