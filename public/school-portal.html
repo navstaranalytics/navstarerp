@@ -1060,7 +1060,7 @@ async function loadTimetableArchive(){
   const escAttr=v=>esc(String(v??""));
   const latest=new Map();
   runs.forEach(run=>(run.entries||[]).forEach(entry=>{
-   const key=[run.academic_year_id||"",run.term_id||"",entry.grade_level_id||entry.grade_name||"",entry.stream_id||"",entry.weekday||"",entry.period||entry.start_time||""].join("|");
+   const key=[run.academic_year_id||"",run.term_id||"",entry.grade_level_id||entry.grade_name||"",entry.stream_id||"",entry.weekday||"",entry.period||entry.start_time||"",entry.end_time||"",entry.learning_area_id||entry.learning_area_code||entry.learning_area||"",entry.staff_id||entry.teacher_code||entry.teacher||""].join("|");
    const candidate={...entry,_run_id:run.id,_created_at:run.created_at,_config:run.config||{},_year:run.academic_year_id||"",_term:run.term_id||""};
    const old=latest.get(key);if(!old||String(candidate._created_at)>=String(old._created_at))latest.set(key,candidate);
   }));
