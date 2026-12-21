@@ -14,6 +14,7 @@ import { onRequestPost as bulkEnrollmentImportPost } from "./functions/api/bulk-
 import { onRequestPost as bulkLearnerAreasPost } from "./functions/api/bulk-learner-learning-areas.js";
 import { onRequestPost as timetableGeneratePost } from "./functions/api/timetable-generate.js";
 import { onRequestGet as timetablePreferencesGet, onRequestPost as timetablePreferencesPost } from "./functions/api/timetable-preferences.js";
+import { onRequestGet as timetableRunsGet } from "./functions/api/timetable-runs.js";
 import { onRequestPost as assessmentMarksBulkPost } from "./functions/api/assessment-marks-bulk.js";
 import { onRequestGet as assessmentMarksApprovalGet, onRequestPost as assessmentMarksApprovalPost } from "./functions/api/assessment-marks-approval.js";
 import { onRequestGet as teacherMarkingScopeGet } from "./functions/api/teacher-marking-scope.js";
@@ -209,6 +210,10 @@ export default {
     if (route === "/api/report-cards/publish") {
       if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
       return reportCardPublishPost({ request, env });
+    }
+    if (route === "/api/timetable-runs") {
+      if (request.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { Allow: "GET" } });
+      return timetableRunsGet({ request, env });
     }
     if (route === "/api/timetable-preferences") {
       if (request.method === "GET") return timetablePreferencesGet({ request, env });
