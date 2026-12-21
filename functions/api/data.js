@@ -922,6 +922,15 @@ export async function onRequestPost({request,env}){
       await audit(env.DB,a.user,schoolId,"fee.adjusted","learner_fee_account",account.id);
       return json({ok:true,record,updatedBalance:nextBalance},201);
     }
+    if(name==="streams"){
+      const archived=await env.DB.prepare("SELECT id FROM streams WHERE school_id=? AND grade_level_id=? AND lower(trim(name))=lower(trim(?)) AND status='archived' LIMIT 1").bind(schoolId,values.grade_level_id,values.name).first();
+      if(archived){
+        await env.DB.prepare("UPDATE streams SET status='active',capacity=?,classroom=? WHERE id=? AND school_id=?").bind(values.capacity??null,values.classroom??null,archived.id,schoolId).run();
+        const record=await env.DB.prepare("SELECT * FROM streams WHERE id=? AND school_id=?").bind(archived.id,schoolId).first();
+        await audit(env.DB,a.user,schoolId,"record.reactivated","streams",archived.id);
+        return json({ok:true,record,message:"The archived stream was reactivated. Its existing learner enrolments and history remain linked."},200);
+      }
+    }
     const columns=["id",...(cfg.scope?["school_id"]:[]),...Object.keys(values).filter(k=>k!=="school_id")];
     const vals=[recordId,...(cfg.scope?[schoolId]:[]),...Object.entries(values).filter(([k])=>k!=="school_id").map(([,v])=>v)];
     const sql="INSERT INTO "+cfg.table+" ("+columns.join(",")+") VALUES ("+columns.map(()=>"?").join(",")+")"+(name==="attendance-records"?" ON CONFLICT(session_id,learner_id) DO UPDATE SET attendance_status=excluded.attendance_status,notes=excluded.notes,marked_by=excluded.marked_by":name==="assessment-results"?" ON CONFLICT(assessment_id,learner_id) DO UPDATE SET score=excluded.score,grade=excluded.grade,feedback=excluded.feedback,status=excluded.status,entered_by=excluded.entered_by,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')":"");
