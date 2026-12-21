@@ -1069,7 +1069,7 @@ async function printReportCard(id){
  const row=(window.navstarReportCards||[]).find(x=>x.id===id);if(!row)return;
  let d={};try{d=JSON.parse(row.report_data_json||"{}")}catch{}
  let prefs={};try{const design=await api("/api/school-output-preferences");prefs=design.preferences||{}}catch{}
- const l=d.learner||{},areas=d.learningAreas||[],initials=v=>String(v||"").trim().split(/\\s+/).filter(Boolean).slice(0,3).map(x=>x[0]).join("").toUpperCase();
+ const l=d.learner||{},areas=d.learningAreas||[],initials=v=>String(v||"").trim().split(/\s+/).filter(Boolean).slice(0,3).map(x=>x[0]).join("").toUpperCase();
  const teacher=x=>x.teacherInitials||initials(x.teacherName)||"—",showTeachers=prefs.show_teacher_initials!==false,showPhoto=prefs.show_learner_photo!==false;
  const areaRows=[["Learning area","Score","Grade / rubric","Score band","Points",...(showTeachers?["Teacher"]:[]),"Remarks"],...areas.map(x=>[x.code?[x.code,x.name].join(" · "):x.name||"Learning area",x.score===null||x.score===undefined?"—":Number(x.score).toFixed(1)+"%",x.grade||"—",x.minScore===null||x.minScore===undefined||x.maxScore===null||x.maxScore===undefined?"—":Number(x.minScore)+"–"+Number(x.maxScore)+"%",x.points??"—",...(showTeachers?[teacher(x)]:[]),[x.descriptor,x.remark,x.teacherComment].filter(Boolean).join(" · ").slice(0,110)||(x.status==="Not assessed"?"Not yet assessed":"—")])];
  const comments=d.comments||{},assessed=areas.filter(x=>x.score!==null&&x.score!==undefined).length;
