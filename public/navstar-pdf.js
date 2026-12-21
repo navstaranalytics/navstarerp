@@ -88,7 +88,7 @@ async function downloadTimetable(options){
  };
  const headers='<th class="day-head">DAY</th>'+cols.map(c=>c.type==="period"?'<th class="period-head"><b>PERIOD '+esc(c.period.number)+'</b><span>'+esc(c.period.start)+' – '+esc(c.period.end)+'</span></th>':'<th class="break-head"><b>'+esc(c.item.label||"BREAK")+'</b><span>'+esc(c.item.start||"")+' – '+esc(c.item.end||"")+'</span></th>').join("");
  const rows=days.map((day,dayIndex)=>{
-  let cells='<th class="day-name">'+esc(dayLabel(day).trim().charAt(0).toUpperCase())+'</th>';
+  let cells='<th class="day-name">'+esc(dayLabel(day).trim().slice(0,3).toUpperCase())+'</th>';
   for(let colIndex=0;colIndex<cols.length;colIndex++){
    const c=cols[colIndex];
    if(c.type==="period"){
