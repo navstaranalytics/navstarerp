@@ -116,13 +116,12 @@ export async function onRequestPost({request,env}){
    const weekly=Math.max(1,Math.min(14,Math.floor(Number(allocation.weekly_lessons)||3)));
    const doubles=Math.max(0,Math.min(7,Math.floor(Number(allocation.double_lessons_per_week)||0)));
    if(doubles*2>weekly)return json({ok:false,error:"A curriculum learning area has more double lessons than its weekly lesson requirement. Correct the learning-area settings before generating the timetable."},409);
-   const usedDays=new Set();
+   const dailyLoad=new Map();
    const sessions=[...Array(doubles).fill(2),...Array(weekly-(doubles*2)).fill(1)];
    for(let sessionIndex=0;sessionIndex<sessions.length;sessionIndex++){
     const length=sessions[sessionIndex];
     let found=null;
-    for(const slot of dailySlots){
-     if(usedDays.has(slot.weekday))continue;
+    for(const slot of [...dailySlots].sort((a,b)=>(dailyLoad.get(a.weekday)||0)-(dailyLoad.get(b.weekday)||0)||a.period-b.period)){
      let candidate=[slot];
      if(length===2){
       const next=dailySlots.find(x=>x.weekday===slot.weekday&&x.period===slot.period+1&&x.start===slot.end);
@@ -140,7 +139,7 @@ export async function onRequestPost({request,env}){
      planned.push(item);
      occupied.push({...item,weekday:item.weekday,start:item.start,end:item.end});
     }
-    usedDays.add(found[0].weekday);
+    dailyLoad.set(found[0].weekday,(dailyLoad.get(found[0].weekday)||0)+length);
    }
   }
   if(unplaced.length)return json({ok:false,generated:0,required:allocations.reduce((sum,x)=>sum+Math.max(1,Math.min(14,Math.floor(Number(x.weekly_lessons)||3))),0),unplaced:unplaced.length,details:unplaced.slice(0,30),error:"The timetable could not fit every curriculum lesson without a class or teacher collision. No timetable entries were saved. Increase available days/periods or review the curriculum lesson requirements and teacher allocations."},409);
