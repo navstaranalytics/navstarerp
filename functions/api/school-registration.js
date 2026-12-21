@@ -18,7 +18,7 @@ export async function onRequestPost({request,env}){
  let b;try{b=await request.json()}catch{return json({ok:false,error:"Please complete the registration form."},400)}
  if(clean(b.website,120))return json({ok:true,message:"Registration received."},201);
  const name=clean(b.name,120),email=clean(b.email,180).toLowerCase(),phone=clean(b.phone,50),school=clean(b.school,180),county=clean(b.county,80),username=clean(b.username,32).toLowerCase(),curriculum=clean(b.curriculum,80),levels=clean(b.school_levels,240),planId=clean(b.plan_id,80),message=clean(b.message,2000);
- if(name.length<2||!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)||!phone||school.length<2||!county||!usernamePattern.test(username)||!curriculum||!levels||!planId||b.terms_accepted!==true)return json({ok:false,error:"Complete all required fields, choose a plan, accept the fees and terms, and enter a valid username."},400);
+ if(name.length<2||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!phone||school.length<2||!county||!usernamePattern.test(username)||!curriculum||!levels||!planId||b.terms_accepted!==true)return json({ok:false,error:"Complete all required fields, choose a plan, accept the fees and terms, and enter a valid username."},400);
  try{
   const duplicate=await env.DB.prepare("SELECT id FROM users WHERE username_normalized=? LIMIT 1").bind(username).first();
   if(duplicate)return json({ok:false,error:"That username is already in use. Please choose another username."},409);
@@ -39,7 +39,17 @@ export async function onRequestPatch({request,env}){
  const admin=await getSuperAdminSession(request,env);if(!admin)return json({ok:false,error:"Super Admin access required."},403);
  let b;try{b=await request.json()}catch{return json({ok:false,error:"Invalid registration update."},400)}
  const id=clean(b.id,80),status=clean(b.status,20);
- if(!id||!["pending","reviewing","approved","rejected"].includes(status))return json({ok:false,error:"Choose Reviewing, Approved or Rejected. Account activation is completed separately after school and user provisioning."},400);
- try{const result=await env.DB.prepare("UPDATE school_registration_requests SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status<>'activated'").bind(status,id).run();if(!result.meta?.changes)return json({ok:false,error:"Registration not found or already activated."},404);return json({ok:true,message:"School registration status updated."})}
+ if(!id||!["pending","reviewing","approved","rejected","activated"].includes(status))return json({ok:false,error:"Choose a valid registration status."},400);
+ try{
+  const registration=await env.DB.prepare("SELECT username_normalized FROM school_registration_requests WHERE id=?").bind(id).first();
+  if(!registration)return json({ok:false,error:"Registration not found."},404);
+  if(status==="activated"){
+   const provisioned=await env.DB.prepare("SELECT u.id FROM users u JOIN user_role_assignments a ON a.user_id=u.id JOIN roles r ON r.id=a.role_id AND r.role_key='school_admin' JOIN school_memberships sm ON sm.user_id=u.id AND sm.school_id=a.school_id AND sm.membership_status='active' JOIN schools s ON s.id=a.school_id AND s.status='active' WHERE u.username_normalized=? AND u.status='active' LIMIT 1").bind(registration.username_normalized).first();
+   if(!provisioned)return json({ok:false,error:"Cannot activate yet. First register the school, create its School Administrator with this reserved username, and activate the school and membership."},409);
+  }
+  const result=await env.DB.prepare("UPDATE school_registration_requests SET status=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?").bind(status,id).run();
+  if(!result.meta?.changes)return json({ok:false,error:"Registration could not be updated."},404);
+  return json({ok:true,message:status==="activated"?"School account activation confirmed. The reserved username can now sign in.":"School registration status updated."})
+ }catch(e){console.error("School registration status update failed",e);return json({ok:false,error:"Could not update registration status."},503)}
  catch(e){console.error("School registration status update failed",e);return json({ok:false,error:"Could not update registration status."},503)}
 }
