@@ -146,7 +146,7 @@ export async function onRequestPost({request,env}){
     if(partnerIndex>=0){members.push(groupTasks[partnerIndex]);consumed.add(partnerIndex);}
     consumed.add(i);bundles.push({members,length:task.length});
    }
-   const groupPlanned=[];let searchNodes=0;
+   const groupPlanned=[];let searchNodes=0;const searchLimit=Math.max(20000,Math.min(100000,bundles.length*1500));
    const candidateSlots=bundle=>{
     const dailySlots=slotCache.get(scheduleProfileFor(bundle.members[0].allocation)),candidates=[];
     for(const slot of dailySlots){
