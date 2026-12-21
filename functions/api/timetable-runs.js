@@ -15,3 +15,20 @@ export async function onRequestGet({request,env}){
   return json({ok:true,records:(rows.results||[]).map(x=>({...x,config:(()=>{try{return JSON.parse(x.config_json||"{}")}catch{return {}}})(),entries:(()=>{try{return JSON.parse(x.entries_json||"[]")}catch{return []}})()}))});
  }catch(e){console.error("Saved timetable history",e);return json({ok:false,error:"Saved timetables could not be loaded."},500)}
 }
+
+export async function onRequestDelete({request,env}){
+ if(!env.DB)return json({ok:false,error:"Database unavailable."},503);
+ const actor=await getAuthenticatedSession(request,env);if(!actor)return json({ok:false,error:"Sign in to continue."},401);
+ if(!actor.is_super_admin&&!actor.permissions.includes("academics.manage")&&!actor.permissions.includes("timetable.manage"))return json({ok:false,error:"Your role cannot delete timetable sessions."},403);
+ const url=new URL(request.url),schoolId=actor.is_super_admin?String(url.searchParams.get("schoolId")||""):actor.school_id,runId=String(url.searchParams.get("id")||"");
+ if(!schoolId||!runId)return json({ok:false,error:"Select a saved timetable session."},400);
+ try{
+  const run=await env.DB.prepare("SELECT id FROM timetable_generation_runs WHERE id=? AND school_id=?").bind(runId,schoolId).first();
+  if(!run)return json({ok:false,error:"The saved timetable session was not found."},404);
+  await env.DB.batch([
+   env.DB.prepare("DELETE FROM timetable_entries WHERE school_id=? AND generated_run_id=?").bind(schoolId,runId),
+   env.DB.prepare("DELETE FROM timetable_generation_runs WHERE id=? AND school_id=?").bind(runId,schoolId)
+  ]);
+  return json({ok:true,message:"Saved timetable session deleted."});
+ }catch(e){console.error("Delete timetable session",e);return json({ok:false,error:"The timetable session could not be deleted."},500)}
+}
