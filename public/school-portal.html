@@ -1079,7 +1079,7 @@ async function loadTimetableArchive(){
  const host=$("timetableArchive");if(!host)return;
  host.innerHTML='<div class="empty">Loading saved timetables…</div>';
  try{
-  const [d,gradeData,streamData,areaData,termData]=await Promise.all([api("/api/timetable-runs?schoolId="+encodeURIComponent(schoolId)),api("/api/data/grades?schoolId="+encodeURIComponent(schoolId)),api("/api/data/streams?schoolId="+encodeURIComponent(schoolId)),api("/api/data/learning-areas?schoolId="+encodeURIComponent(schoolId)),api("/api/data/terms?schoolId="+encodeURIComponent(schoolId))]),runs=d.records||[],gradeRecords=gradeData.records||[],streamRecords=streamData.records||[],areaRecords=areaData.records||[],termRecords=termData.records||[],gradeById=new Map(gradeRecords.map(x=>[String(x.id),x])),streamById=new Map(streamRecords.map(x=>[String(x.id),x])),areaById=new Map(areaRecords.map(x=>[String(x.id),x])),termById=new Map(termRecords.map(x=>[String(x.id),x]));
+  const [d,gradeData,streamData,areaData,termData,yearData]=await Promise.all([api("/api/timetable-runs?schoolId="+encodeURIComponent(schoolId)),api("/api/data/grades?schoolId="+encodeURIComponent(schoolId)),api("/api/data/streams?schoolId="+encodeURIComponent(schoolId)),api("/api/data/learning-areas?schoolId="+encodeURIComponent(schoolId)),api("/api/data/terms?schoolId="+encodeURIComponent(schoolId)),api("/api/data/years?schoolId="+encodeURIComponent(schoolId))]),runs=d.records||[],gradeRecords=gradeData.records||[],streamRecords=streamData.records||[],areaRecords=areaData.records||[],termRecords=termData.records||[],yearRecords=yearData.records||[],gradeById=new Map(gradeRecords.map(x=>[String(x.id),x])),streamById=new Map(streamRecords.map(x=>[String(x.id),x])),areaById=new Map(areaRecords.map(x=>[String(x.id),x])),termById=new Map(termRecords.map(x=>[String(x.id),x])),yearById=new Map(yearRecords.map(x=>[String(x.id),x]));
   const escAttr=v=>esc(String(v??""));
   const latest=new Map();
   runs.forEach(run=>(run.entries||[]).forEach(entry=>{
@@ -1129,7 +1129,7 @@ async function loadTimetableArchive(){
     const classMap=new Map();
     scopeEntries.forEach(x=>{const key=String(x.grade_level_id||x.grade_name||"")+"|"+String(x.stream_id||"");if(!classMap.has(key)){const grade=gradeName(x.grade_level_id),stream=streamName(x.stream_id)||x.stream_name||"";classMap.set(key,{key,label:grade+(stream?" · "+stream:"")})}x._class_key=key});
     const classes=[...classMap.values()].sort((a,b)=>a.label.localeCompare(b.label));
-    const yearLabel=latestEntry._year||"Academic year",termLabel=termById.get(String(latestEntry._term||""))?.name||(latestEntry._term?"Selected term":"All terms");
+    const yearLabel=yearById.get(String(latestEntry._year||""))?.name||latestEntry._year||"Academic year",termLabel=termById.get(String(latestEntry._term||""))?.name||(latestEntry._term?"Selected term":"All terms");
     open.disabled=true;const oldLabel=open.textContent;open.textContent="Preparing whole-school PDF…";
     try{const result=await window.NavstarPDF.downloadWholeSchoolDaily({schoolName:$("schoolName")?.textContent||"School",academicYearLabel:yearLabel,termLabel,days:dayValues.map(value=>({value,label:weekdayNames[value]})),periods,breaks,classes,items:scopeEntries});message("autoTimetableNotice","Whole-school daily timetable PDF downloaded ("+result.pages+" daily pages).")}
     catch(error){message("autoTimetableNotice",error.message||"The whole-school PDF could not be generated.",true)}
