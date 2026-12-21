@@ -845,7 +845,7 @@ const mf=$("marksheetFilter");if(mf){const fillM=(el,rows,label,empty)=>{const o
 }
 async function loadDeadlineExtensionRequests(){
  const panel=$("marksDeadlineRequestsPanel"),host=$("marksDeadlineRequestsTable");if(!panel||!host)return;
- if(!has("academics.manage")){panel.classList.add("hidden");return}panel.classList.remove("hidden");host.innerHTML='<div class="empty">Loading extension requests…</div>';
+ if(!markingPrivileged()){panel.classList.add("hidden");return}panel.classList.remove("hidden");host.innerHTML='<div class="empty">Loading extension requests…</div>';
  try{const d=await api("/api/assessment-deadline-extensions?schoolId="+encodeURIComponent(schoolId)),rows=d.requests||[];if(!rows.length){host.innerHTML='<div class="empty">No pending marks deadline extension requests.</div>';return}
  host.innerHTML='<table><thead><tr><th>Examination</th><th>Class</th><th>Learning area</th><th>Requested by</th><th>Requested deadline</th><th>Reason</th><th>Decision</th></tr></thead><tbody>'+rows.map(r=>'<tr><td>'+esc(r.assessment_title||r.assessment_number||"Examination")+'</td><td>'+esc(r.class_name||"")+'</td><td>'+esc(r.learning_area||"")+'</td><td>'+esc(r.requester||"")+'</td><td>'+esc(r.requested_deadline)+'</td><td>'+esc(r.reason||"—")+'</td><td><button class="btn primary" type="button" data-deadline-decision="approved" data-extension-id="'+esc(r.id)+'" data-extension-date="'+esc(r.requested_deadline)+'">Approve</button> <button class="btn" type="button" data-deadline-decision="rejected" data-extension-id="'+esc(r.id)+'">Decline</button></td></tr>').join("")+'</tbody></table>';
  }catch(error){host.innerHTML='<div class="empty">'+esc(error.message||"Could not load extension requests.")+'</div>'}
