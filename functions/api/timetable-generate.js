@@ -60,6 +60,8 @@ export async function onRequestPost({request,env}){
    }
   }
   if(!allocations.length)return json({ok:false,error:"No active learning areas match the school's registered classes and curriculum stages. Check the Learning Areas setup."},409);
+  const unassignedAllocations=allocations.filter(x=>!x.staff_id);
+  if(unassignedAllocations.length){const missing=[...new Set(unassignedAllocations.map(x=>(x.grade_name||"Class")+" · "+(x.stream_name||"All streams")+" · "+(x.area_name||"Learning area")))];return json({ok:false,error:"Timetable generation stopped because "+unassignedAllocations.length+" class/learning-area allocation(s) have no active teacher. Assign a teacher to every learning area before generating. Missing allocations: "+missing.slice(0,20).join("; ")+(missing.length>20?"; and "+(missing.length-20)+" more":"")},409)}
   const rawOptionBlocks=Array.isArray(b.parallel_subject_groups)?b.parallel_subject_groups:[];
   const parallelGroups=rawOptionBlocks.map(g=>({left:[...new Set((Array.isArray(g?.left)?g.left:[]).map(String).filter(Boolean))],right:[...new Set((Array.isArray(g?.right)?g.right:[]).map(String).filter(Boolean))]})).filter(g=>g.left.length&&g.right.length);
   const optionAreaIds=[...new Set(parallelGroups.flatMap(g=>[...g.left,...g.right]))];
