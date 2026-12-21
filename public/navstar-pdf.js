@@ -44,66 +44,33 @@ async function downloadLandscape(options){
 }
 
 async function downloadTimetable(options){
- const o=options||{};
- await loadPdfLibrary("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js",()=>!!window.jspdf?.jsPDF);
- const doc=new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a4",compress:true});
- const W=297,H=210,margin=5,days=o.days||[],periods=o.periods||[],breaks=o.breaks||[],items=o.items||[];
- const dayW=22,breakW=18,periodW=(W-margin*2-dayW-breaks.length*breakW)/Math.max(1,periods.length);
- const cols=[{type:"day",label:""}];
- periods.forEach(period=>{cols.push({type:"period",period});const br=breaks.find(x=>Number(x.after_period)===Number(period.number));if(br)cols.push({type:"break",break:br})});
- const title=String(o.title||"Weekly Timetable");
- doc.setTextColor(0,0,0);doc.setFont("helvetica","bold");doc.setFontSize(15);doc.text(title,W/2,11,{align:"center"});
- if(o.schoolName&&o.schoolName!==title){doc.setFontSize(8);doc.text(String(o.schoolName),W/2,15,{align:"center"})}
- const top=19,headH=15,bodyH=H-top-headH-margin,rowH=bodyH/Math.max(1,days.length);
- let x=margin;
- cols.forEach((col,index)=>{
-  const w=col.type==="day"?dayW:col.type==="break"?breakW:periodW;
-  doc.setDrawColor(0,0,0);doc.setLineWidth(.65);doc.rect(x,top,w,headH);
-  doc.setFont("helvetica","bold");doc.setFontSize(col.type==="period"?7:6.5);
-  let lines=[];
-  if(col.type==="period")lines=[String(col.period.number),String(col.period.start)+" - "+String(col.period.end)];
-  else if(col.type==="break")lines=[String(col.break.label||"Break"),String(col.break.start)+" - "+String(col.break.end)];
-  lines.forEach((line,i)=>doc.text(line,x+w/2,top+6+i*5,{align:"center",maxWidth:w-1}));
-  if(col.type==="break"){
-   const bodyTop=top+headH;doc.rect(x,bodyTop,w,bodyH);
-   doc.setFont("helvetica","bold");doc.setFontSize(8);
-   doc.text(String(col.break.label||"Break"),x+w/2,bodyTop+bodyH/2,{align:"center",angle:90,maxWidth:bodyH-4});
-  }
-  x+=w;
- });
- days.forEach((day,di)=>{
-  const y=top+headH+di*rowH;let cx=margin;
-  cols.forEach(col=>{
-   const w=col.type==="day"?dayW:col.type==="break"?breakW:periodW;
-   if(col.type==="break"){cx+=w;return}
-   if(col.type==="day"){
-    doc.setDrawColor(0,0,0);doc.setLineWidth(.65);doc.rect(cx,y,w,rowH);doc.setFont("helvetica","bold");doc.setFontSize(9);doc.text(String(day.label||day.name||"").slice(0,3).toUpperCase(),cx+w/2,y+rowH/2+1,{align:"center"});
-   }else{
-    const periodNo=Number(col.period.number),entry=items.find(z=>Number(z.weekday)===Number(day.value)&&Number(z.period)===periodNo);
-    const prev=items.find(z=>Number(z.weekday)===Number(day.value)&&Number(z.period)===periodNo-1);
-    const isSecond=entry&&prev&&String(entry.learning_area_id||entry.learning_area)===String(prev.learning_area_id||prev.learning_area)&&String(entry.staff_id||"")===String(prev.staff_id||"");
-    if(isSecond){cx+=w;return}
-    const next=items.find(z=>Number(z.weekday)===Number(day.value)&&Number(z.period)===periodNo+1);
-    const isDouble=entry&&next&&String(entry.learning_area_id||entry.learning_area)===String(next.learning_area_id||next.learning_area)&&String(entry.staff_id||"")===String(next.staff_id||"");
-    const cellW=isDouble?w*2:w;
-    doc.setDrawColor(0,0,0);doc.setLineWidth(.65);doc.rect(cx,y,cellW,rowH);
-    if(entry){
-     doc.setFont("helvetica","bold");doc.setFontSize(10);doc.setTextColor(0,0,0);
-     const name=String(entry.learning_area||"—").toUpperCase();
-     const nameLines=doc.splitTextToSize(name,cellW-2).slice(0,2);
-     const centerY=y+rowH/2-(isDouble?2:0);
-     doc.text(nameLines,cx+cellW/2,centerY,{align:"center"});
-     if(entry.teacher_code){doc.setFont("helvetica","normal");doc.setFontSize(6);doc.text(String(entry.teacher_code),cx+cellW/2,centerY+nameLines.length*4,{align:"center"})}
-     if(isDouble){doc.setFont("helvetica","bold");doc.setFontSize(6);doc.setTextColor(35,125,82);doc.text("Double Lesson",cx+cellW/2,y+rowH/2+9,{align:"center"});doc.setTextColor(0,0,0)}
-    }
-   }
-   cx+=w;
-  });
- });
- doc.setFont("helvetica","normal");doc.setFontSize(6);doc.setTextColor(80,80,80);
- doc.text(String(o.footerNote||"Navstar Systems"),margin,H-2);
- const slug=title.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"timetable";
- doc.save(slug+".pdf");return{pages:1};
+ const o=options||{},days=o.days||[],periods=o.periods||[],breaks=o.breaks||[],items=o.items||[];
+ const popup=window.open("","_blank");
+ if(!popup)throw new Error("Your browser blocked the timetable preview. Allow pop-ups for Navstar and try again.");
+ const title=String(o.title||"Weekly Timetable"),school=String(o.schoolName||"");
+ const dayLabel=d=>String(d.label||d.name||"");
+ const byDay=new Map(days.map(d=>[Number(d.value),[]]));
+ const cols=[];
+ periods.forEach(p=>{cols.push({type:"period",period:p});const br=breaks.find(x=>Number(x.after_period)===Number(p.number));if(br)cols.push({type:"break",item:br})});
+ const entryAt=(day,period)=>items.find(x=>Number(x.weekday)===Number(day)&&Number(x.period)===Number(period));
+ const cellHtml=(day,p)=>{
+  const entry=entryAt(day,p.number),previous=entryAt(day,Number(p.number)-1);
+  if(entry&&previous&&String(entry.learning_area_id||entry.learning_area)===String(previous.learning_area_id||previous.learning_area)&&String(entry.staff_id||"")===String(previous.staff_id||""))return "";
+  const next=entryAt(day,Number(p.number)+1),isDouble=!!(entry&&next&&String(entry.learning_area_id||entry.learning_area)===String(next.learning_area_id||next.learning_area)&&String(entry.staff_id||"")===String(next.staff_id||""));
+  const subject=entry?esc(String(entry.learning_area||"").toUpperCase()):"";
+  const teacher=entry?esc(entry.teacher_code||entry.teacher||"Unassigned"):"";
+  return '<td class="lesson"'+(isDouble?' colspan="2"':'')+'><div class="subject">'+(subject||'&nbsp;')+'</div>'+(entry?'<div class="teacher">'+teacher+'</div>':'')+'</td>';
+ };
+ const headers='<th class="day-head">DAY</th>'+cols.map(c=>c.type==="period"?'<th class="period-head"><b>PERIOD '+esc(c.period.number)+'</b><span>'+esc(c.period.start)+' – '+esc(c.period.end)+'</span></th>':'<th class="break-head"><b>'+esc(c.item.label||"BREAK")+'</b><span>'+esc(c.item.start||"")+' – '+esc(c.item.end||"")+'</span></th>').join("");
+ const rows=days.map(day=>{
+  let cells='<th class="day-name">'+esc(dayLabel(day).toUpperCase())+'</th>';
+  cols.forEach(c=>{if(c.type==="period")cells+=cellHtml(day.value,c.period);else cells+='<td class="break-cell"><span>'+esc(c.item.label||"BREAK")+'</span></td>'});
+  return '<tr>'+cells+'</tr>';
+ }).join("");
+ const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(title)+'</title><style>'+
+ '@page{size:A4 landscape;margin:9mm}*{box-sizing:border-box}body{margin:0;background:#eef2f7;color:#172b45;font-family:Arial,Helvetica,sans-serif}.toolbar{position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;padding:12px 18px;background:#173b6d;color:#fff;z-index:5}.toolbar button{border:0;border-radius:6px;background:#fff;color:#173b6d;padding:10px 16px;font-weight:700;cursor:pointer}.page{width:100%;max-width:1100px;margin:18px auto;background:#fff;padding:22px;box-shadow:0 4px 24px #152b451c}.heading{text-align:center;border-bottom:4px solid #173b6d;padding:0 0 12px;margin-bottom:16px}.heading .school{font-size:19px;font-weight:800;letter-spacing:.3px;color:#173b6d}.heading .title{font-size:14px;font-weight:700;margin-top:5px}.heading .meta{font-size:10px;color:#64748b;margin-top:4px}.timetable{width:100%;border-collapse:collapse;table-layout:fixed}.timetable th,.timetable td{border:1px solid #8796a9;text-align:center;vertical-align:middle;padding:5px 3px}.day-head,.day-name{width:13%;background:#e9eff7;font-weight:800}.day-name{font-size:12px;letter-spacing:.5px}.period-head{background:#173b6d;color:#fff}.period-head b,.break-head b{display:block;font-size:10px}.period-head span,.break-head span{display:block;font-size:8px;font-weight:400;margin-top:4px}.break-head{background:#dce5f1;color:#233b59}.break-cell{width:4%;background:#f1f5f9;padding:0!important}.break-cell span{display:block;writing-mode:vertical-rl;transform:rotate(180deg);margin:auto;font-size:9px;font-weight:800;letter-spacing:.5px;padding:6px 0}.lesson{height:70px;background:#fff}.lesson:nth-child(even){background:#fbfdff}.subject{font-size:11px;font-weight:800;line-height:1.2;overflow-wrap:anywhere}.teacher{font-size:9px;color:#52647b;margin-top:6px}.footer{display:flex;justify-content:space-between;border-top:1px solid #d7e0eb;margin-top:12px;padding-top:7px;color:#64748b;font-size:8px}.empty-note{text-align:center;color:#64748b;padding:16px}@media print{body{background:#fff}.toolbar{display:none}.page{max-width:none;margin:0;padding:0;box-shadow:none}.lesson{height:70px;break-inside:avoid}.timetable{break-inside:avoid}.heading{break-after:avoid}}'+
+ '</style></head><body><div class="toolbar"><span>Timetable preview · print-ready PDF</span><button onclick="window.print()">Print / Save as PDF</button></div><main class="page"><header class="heading"><div class="school">'+esc(school||title)+'</div><div class="title">WEEKLY CLASS TIMETABLE</div><div class="meta">'+esc(title)+' · '+days.length+' teaching days · '+periods.length+' periods per day</div></header>'+(days.length&&periods.length?'<table class="timetable"><thead><tr>'+headers+'</tr></thead><tbody>'+rows+'</tbody></table>':'<div class="empty-note">No timetable periods were supplied for this class.</div>')+'<footer class="footer"><span>'+esc(o.footerNote||"Navstar Systems")+'</span><span>Generated '+esc(new Date().toLocaleString())+'</span></footer></main></body></html>';
+ try{popup.document.open();popup.document.write(html);popup.document.close();popup.focus();return{pages:1,format:"HTML print-ready PDF"}}catch(error){popup.close();throw error}
 }
 
 window.NavstarPDF={download,downloadLandscape,downloadTimetable};
