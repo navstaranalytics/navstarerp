@@ -25,7 +25,7 @@ export async function onRequestPost({request,env}){
  if(breaks.length>3||breaks.some(x=>!Number.isInteger(x.after_period)||x.after_period<1||!Number.isInteger(x.duration_minutes)||x.duration_minutes<1||x.duration_minutes>90)||new Set(breaks.map(x=>x.after_period)).size!==breaks.length)return json({ok:false,error:"Configure up to three breaks, each after a valid lesson period and lasting 1 to 90 minutes."},400);
  breaks.sort((a,b)=>a.after_period-b.after_period);
  
- if(!schoolId||!yearId||!days.length||new Set(days).size!==days.length||!/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime))return json({ok:false,error:"Select an academic year, at least one valid school day and a valid start time."},400);
+ if(!schoolId||!yearId||!days.length||new Set(days).size!==days.length||!/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(endTime)||timeToMinutes(endTime)<=timeToMinutes(startTime))return json({ok:false,error:"Select an academic year, teaching days, and a valid school start and end time."},400);
  try{
   await ensure(env.DB);
   const year=await env.DB.prepare("SELECT id FROM academic_years WHERE id=? AND school_id=?").bind(yearId,schoolId).first();
