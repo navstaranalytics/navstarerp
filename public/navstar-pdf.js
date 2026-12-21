@@ -58,13 +58,15 @@ async function downloadTimetable(options){
  const entriesAt=(day,period)=>items.filter(x=>Number(x.weekday)===Number(day)&&Number(x.period)===Number(period));
  const lessonKey=x=>String(x.lesson_session_id||"");
  const periodColumnIndex=periodNumber=>cols.findIndex(c=>c.type==="period"&&Number(c.period.number)===Number(periodNumber));
+ const timeMinutes=value=>{const parts=String(value||"").split(":").map(Number);return parts.length>=2&&parts.every(Number.isFinite)?parts[0]*60+parts[1]:NaN;};
  const sessionParts=(left,right,leftPart,rightPart)=>{
   if(!left.length||left.length!==right.length)return false;
   const rightBySession=new Map(right.map(item=>[lessonKey(item),item]));
   if(rightBySession.size!==right.length)return false;
   return left.every(item=>{
    const key=lessonKey(item),match=key?rightBySession.get(key):null;
-   return !!match&&Number(item.lesson_length)===2&&Number(match.lesson_length)===2&&Number(item.lesson_part)===leftPart&&Number(match.lesson_part)===rightPart&&String(item.learning_area_id||item.learning_area_code||item.learning_area||"")===String(match.learning_area_id||match.learning_area_code||match.learning_area||"");
+   const continuous=timeMinutes(item.end_time)===timeMinutes(match?.start_time);
+   return !!match&&continuous&&Number(item.lesson_length)===2&&Number(match.lesson_length)===2&&Number(item.lesson_part)===leftPart&&Number(match.lesson_part)===rightPart&&String(item.learning_area_id||item.learning_area_code||item.learning_area||"")===String(match.learning_area_id||match.learning_area_code||match.learning_area||"");
   });
  };
  const cellHtml=(day,p)=>{
@@ -72,8 +74,10 @@ async function downloadTimetable(options){
   const prevColumn=periodColumnIndex(Number(p.number)-1),thisColumn=periodColumnIndex(p.number),nextColumn=periodColumnIndex(Number(p.number)+1);
   const previousCanMerge=prevColumn>=0&&sessionParts(previous,entries,1,2);
   if(entries.length&&previousCanMerge)return "";
-  const isDouble=!!(entries.length&&Number(next[0]?.period)===Number(p.number)+1&&sessionParts(entries,next,1,2));
-  const doubleColspan=isDouble?Math.max(2,nextColumn-thisColumn+1):1;
+  const nextPeriod=periods.find(period=>Number(period.number)===Number(p.number)+1);
+  const periodContinuous=!!nextPeriod&&timeMinutes(p.end)===timeMinutes(nextPeriod.start);
+  const isDouble=!!(entries.length&&periodContinuous&&Number(next[0]?.period)===Number(p.number)+1&&sessionParts(entries,next,1,2));
+  const doubleColspan=isDouble?2:1;
   const lessonCards=entries.map(entry=>{
    const areaCode=String(entry.learning_area_code||entry.catalogue_code||entry.code||String(entry.learning_area||"").trim().split(/\\s+/).map(w=>w[0]).join("").slice(0,5)).toUpperCase();
    const teacher=String(entry.teacher_code||entry.teacher||"Unassigned");
