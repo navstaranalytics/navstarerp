@@ -1056,7 +1056,7 @@ async function loadTimetableArchive(){
  const host=$("timetableArchive");if(!host)return;
  host.innerHTML='<div class="empty">Loading saved timetables…</div>';
  try{
-  const [d,gradeData,streamData]=await Promise.all([api("/api/timetable-runs?schoolId="+encodeURIComponent(schoolId)),api("/api/data/grades?schoolId="+encodeURIComponent(schoolId)),api("/api/data/streams?schoolId="+encodeURIComponent(schoolId))]),runs=d.records||[],gradeRecords=gradeData.records||[],streamRecords=streamData.records||[],gradeById=new Map(gradeRecords.map(x=>[String(x.id),x])),streamById=new Map(streamRecords.map(x=>[String(x.id),x]));
+  const [d,gradeData,streamData,areaData]=await Promise.all([api("/api/timetable-runs?schoolId="+encodeURIComponent(schoolId)),api("/api/data/grades?schoolId="+encodeURIComponent(schoolId)),api("/api/data/streams?schoolId="+encodeURIComponent(schoolId)),api("/api/data/learning-areas?schoolId="+encodeURIComponent(schoolId))]),runs=d.records||[],gradeRecords=gradeData.records||[],streamRecords=streamData.records||[],areaRecords=areaData.records||[],gradeById=new Map(gradeRecords.map(x=>[String(x.id),x])),streamById=new Map(streamRecords.map(x=>[String(x.id),x])),areaById=new Map(areaRecords.map(x=>[String(x.id),x]));
   const escAttr=v=>esc(String(v??""));
   const latest=new Map();
   runs.forEach(run=>(run.entries||[]).forEach(entry=>{
@@ -1064,7 +1064,7 @@ async function loadTimetableArchive(){
    const candidate={...entry,_run_id:run.id,_created_at:run.created_at,_config:run.config||{},_year:run.academic_year_id||"",_term:run.term_id||""};
    const old=latest.get(key);if(!old||String(candidate._created_at)>=String(old._created_at))latest.set(key,candidate);
   }));
-  const entries=[...latest.values()];
+  const entries=[...latest.values()].map(entry=>{const area=areaById.get(String(entry.learning_area_id||""));const code=area?.catalogue_code||area?.code||entry.learning_area_code||entry.catalogue_code||entry.code||String(area?.name||entry.learning_area||"").trim().split(/\\s+/).map(w=>w[0]).join("").slice(0,5).toUpperCase();return {...entry,learning_area:entry.learning_area||area?.name||"Learning area",learning_area_code:String(code||"").toUpperCase()}});
   if(!entries.length){host.innerHTML='<div class="empty">No saved timetables are available yet. Generate a timetable and it will appear here.</div>';return}
   const classes=[...new Map(entries.map(x=>{const id=String(x.grade_level_id||x.grade_name),record=gradeById.get(id);return [id,{id,name:record?schoolGradeLabel(record):(x.grade_name||"Class")}]})).values()].sort((a,b)=>a.name.localeCompare(b.name));
   const teachers=[...new Map(entries.map(x=>[String(x.staff_id||x.teacher),{id:x.staff_id||x.teacher,name:x.teacher||"Teacher"}])).values()].sort((a,b)=>a.name.localeCompare(b.name));
