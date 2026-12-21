@@ -160,7 +160,7 @@ async function downloadWholeSchoolDaily(options){
  const escHtml=v=>esc(String(v??""));
  const pages=days.map((day,dayIndex)=>{
   const rows=[],breakByAfter=new Map();breaks.forEach(br=>{const n=Number(br.after_period)||0;if(!breakByAfter.has(n))breakByAfter.set(n,[]);breakByAfter.get(n).push(br)});
-  const breakRow=br=>'<tr class="break-row"><th>BREAK</th><td colspan="'+classes.length+'"><span>'+escHtml(br.start||"")+' – '+escHtml(br.end||"")+'</span></td></tr>';
+  const breakRow=br=>'<tr class="break-row"><th>'+escHtml(String(br.label||br.type||br.name||"BREAK").toUpperCase())+'</th><td colspan="'+classes.length+'"><span>'+escHtml(br.start||"")+' – '+escHtml(br.end||"")+'</span></td></tr>';
   (breakByAfter.get(0)||[]).forEach(br=>rows.push(breakRow(br)));
   periods.forEach(period=>{
    const cells=classes.map(cls=>{
