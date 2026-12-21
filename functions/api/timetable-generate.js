@@ -50,8 +50,12 @@ export async function onRequestPost({request,env}){
   const registeredClasses=await env.DB.prepare("SELECT id,grade_level_id,stream_id FROM classes WHERE school_id=? AND academic_year_id=? AND status='active' AND grade_level_id IN ("+gradeIds.map(()=>"?").join(",")+") ORDER BY grade_level_id,stream_id").bind(schoolId,yearId,...gradeIds).all();
   const classRows=registeredClasses.results||[];
   if(!classRows.length)return json({ok:false,error:"No active registered classes were found for this academic year. Create the class and stream records before generating timetables."},409);
-  const teacherRows=await env.DB.prepare("SELECT ta.id,ta.staff_id,ta.grade_level_id,ta.stream_id,ta.learning_area_id,ta.pathway,ta.term_id,sp.user_id,sp.staff_number,u.full_name AS teacher_name,sp.employment_status FROM teacher_allocations ta JOIN staff_profiles sp ON sp.id=ta.staff_id AND sp.school_id=ta.school_id LEFT JOIN users u ON u.id=sp.user_id WHERE ta.school_id=? AND ta.academic_year_id=? AND (ta.term_id IS NULL OR ta.term_id IS ?) AND sp.employment_status='active'").bind(schoolId,yearId,termId).all();
-  const teacherAssignments=teacherRows.results||[];
+  const teacherRows=await env.DB.prepare("SELECT ta.id,ta.staff_id,ta.grade_level_id,ta.stream_id,ta.learning_area_id,ta.pathway,ta.term_id,ta.created_at,sp.user_id,sp.staff_number,u.full_name AS teacher_name,sp.employment_status FROM teacher_allocations ta JOIN staff_profiles sp ON sp.id=ta.staff_id AND sp.school_id=ta.school_id LEFT JOIN users u ON u.id=sp.user_id WHERE ta.school_id=? AND ta.academic_year_id=? AND (ta.term_id IS NULL OR ta.term_id IS ?) AND sp.employment_status='active'").bind(schoolId,yearId,termId).all();
+  const normalPath=v=>String(v||"").toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g," ").trim();
+  const allocationRows=teacherRows.results||[],seenAllocationKeys=new Map(),duplicateIds=[];
+  for(const row of allocationRows){const key=JSON.stringify([row.staff_id,row.grade_level_id,row.stream_id||"",row.learning_area_id,row.term_id||"",normalPath(row.pathway)]),prior=seenAllocationKeys.get(key);if(!prior){seenAllocationKeys.set(key,row);continue}const keep=(String(row.created_at||"")+String(row.id)).localeCompare(String(prior.created_at||"")+String(prior.id))<0?row:prior,drop=keep===row?prior:row;seenAllocationKeys.set(key,keep);duplicateIds.push(drop.id)}
+  if(duplicateIds.length){for(let i=0;i<duplicateIds.length;i+=80)await env.DB.batch(duplicateIds.slice(i,i+80).map(duplicateId=>env.DB.prepare("DELETE FROM teacher_allocations WHERE id=? AND school_id=?").bind(duplicateId,schoolId)));}
+  const teacherAssignments=[...seenAllocationKeys.values()];
   const normalPath=v=>String(v||"").toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g," ").trim();
   const areaPaths=area=>{let v=area.pathway;if(typeof v==="string"&&v.trim().startsWith("[")){try{v=JSON.parse(v)}catch{}}return (Array.isArray(v)?v:(v?[v]:[])).map(normalPath).filter(Boolean)};
   const resolveTeacher=(grade,area,streamId)=>{
@@ -75,7 +79,7 @@ export async function onRequestPost({request,env}){
     allocations.push({...grade,grade_level_id:grade.id,stream_id:stream?.id||null,stream_name:stream?.name||"All streams",learning_area_id:area.id,area_name:area.name,subject_type:area.subject_type,is_mandatory:area.is_mandatory,weekly_lessons:area.weekly_lessons,double_lessons_per_week:area.double_lessons_per_week,staff_id:chosen?.staff_id||null,user_id:chosen?.user_id||null,staff_number:chosen?.staff_number||null,teacher_name:chosen?.teacher_name||null,employment_status:chosen?"active":null,pathway:chosen?.pathway||null});
    }
   }
-  if(allocationConflicts.length)return json({ok:false,error:"Conflicting teacher allocations were found. Each class, stream, learning area and pathway must resolve to one teacher. Correct the duplicate assignments before generating.",allocationConflicts:allocationConflicts.slice(0,30)},409);
+  if(allocationConflicts.length)return json({ok:false,error:"Repeated identical allocation rows were automatically consolidated. Some class, stream, learning area and pathway combinations still have more than one different teacher assigned. Keep the correct teacher and remove the other assignment(s), then generate again.",duplicatesRemoved:duplicateIds.length,allocationConflicts:allocationConflicts.slice(0,30)},409);
   if(!allocations.length)return json({ok:false,error:"No active learning areas match the school's registered classes and curriculum stages. Check the Learning Areas setup."},409);
 
   const rawOptionBlocks=Array.isArray(b.parallel_subject_groups)?b.parallel_subject_groups:[];
