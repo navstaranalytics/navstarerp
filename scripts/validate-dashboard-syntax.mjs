@@ -151,7 +151,7 @@ assert.ok(reportPortal.includes('data-assessment-category="formal"')&&reportPort
 assert.ok(reportPortal.includes('groupId=(scope==="school"?"WS-":"CL-")+generatedNumber'),"Class assessments must be grouped separately from whole-school examinations.");
 assert.ok(reportPortal.includes('data-release-assessment'),"Each selected class or whole-school exam group must have its own release action.");
 assert.ok(reportPortal.includes('method:"PATCH",body:JSON.stringify({status:"published"})'),"Releasing an exam must publish only the selected assessment group.");
-assert.ok(reportPortal.includes('const group=/^(WS-|CL-)/.test(String(a.assessment_number||""))'),"A class exam register must load all its learning-area registers without mixing other classes.");
+assert.ok(reportPortal.includes("const enrolled=assessmentEnrollments.filter")&&reportPortal.includes("rows.push({learner,assessment:a"),"Each marking register must be limited to the selected examination's class, stream and learning area.");
 assert.ok(reportPortal.includes("data-download-history-report"),"Saved report cards must be listed with a download action in Settings.");
 const streamTransferApi=fs.readFileSync("functions/api/learner-stream-transfer.js","utf8");
 assert.ok(streamTransferApi.includes("learner_transfers"),"Stream transfers must be recorded in learner transfer history.");
