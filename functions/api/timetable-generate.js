@@ -189,8 +189,18 @@ export async function onRequestPost({request,env}){
      const distinctTeachers=bundle.members.every((member,index)=>!member.allocation.staff_id||bundle.members.slice(0,index).every(other=>String(other.allocation.staff_id||"")!==String(member.allocation.staff_id)));
      if(distinctTeachers&&candidate.every(x=>bundle.members.every(member=>canUse(member.allocation,x))))candidates.push(candidate);
     }
-    // Prefer a balanced weekly spread: avoid repeating the same learning area
-    // on adjacent days, avoid stacking its lessons on one day, and vary periods.
+    // Enforce the weekly spread rule per learning area. If double lessons are
+    // configured, each session for that learning area must occupy a different day.
+    // With double lessons set to zero, use every available teaching day first;
+    // repeat a day only when no unused day has a collision-free slot remaining.
+    const freshDayCandidates=candidates.filter(slots=>bundle.members.every(member=>(dailyLoads.get(member.key)||new Map()).get(slots[0].weekday)===undefined));
+    const requiresDistinctDays=bundle.members.some(member=>Number(member.allocation.double_lessons_per_week)>0);
+    if(requiresDistinctDays){
+     candidates=freshDayCandidates;
+    }else if(freshDayCandidates.length){
+     candidates=freshDayCandidates;
+    }
+    // Prefer non-adjacent days and balance periods after the hard day-spread rule.
     const spreadScore=slots=>bundle.members.reduce((total,member)=>{
      const loads=dailyLoads.get(member.key)||new Map(),day=slots[0].weekday,dayLoad=loads.get(day)||0;
      const previous=loads.get(day-1)||0,next=loads.get(day+1)||0;
