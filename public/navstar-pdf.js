@@ -50,8 +50,10 @@ async function downloadTimetable(options){
  const title=String(o.title||"Weekly Timetable"),school=String(o.schoolName||""),teacherName=String(o.teacherName||o.staffName||"").trim(),heading=String(o.heading||(teacherName?"TEACHER "+teacherName.toLocaleUpperCase():"WEEKLY CLASS TIMETABLE")).toLocaleUpperCase();
  const classLabel=String(o.classLabel||o.classStream||o.className||title);
  const dayLabel=d=>String(d.label||d.name||"");
- const cols=[];
- periods.forEach(p=>{cols.push({type:"period",period:p});const br=breaks.find(x=>Number(x.after_period)===Number(p.number));if(br)cols.push({type:"break",item:br})});
+ const cols=[],breaksByPeriod=new Map();
+ breaks.forEach(br=>{const n=Number(br.after_period)||0;if(!breaksByPeriod.has(n))breaksByPeriod.set(n,[]);breaksByPeriod.get(n).push(br)});
+ (breaksByPeriod.get(0)||[]).forEach(item=>cols.push({type:"break",item}));
+ periods.forEach(p=>{cols.push({type:"period",period:p});(breaksByPeriod.get(Number(p.number))||[]).forEach(item=>cols.push({type:"break",item}))});
  const entriesAt=(day,period)=>items.filter(x=>Number(x.weekday)===Number(day)&&Number(x.period)===Number(period));
  const lessonKey=x=>[x.learning_area_id||x.learning_area||x.learning_area_code||x.code||"",x.staff_id||x.teacher_id||x.teacher_code||x.teacher||""].map(v=>String(v)).join("|");
  const periodColumnIndex=periodNumber=>cols.findIndex(c=>c.type==="period"&&Number(c.period.number)===Number(periodNumber));
