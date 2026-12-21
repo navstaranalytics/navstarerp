@@ -23,7 +23,7 @@ export async function onRequestDelete({request,env}){
  const url=new URL(request.url),schoolId=actor.is_super_admin?String(url.searchParams.get("schoolId")||""):actor.school_id,runId=String(url.searchParams.get("id")||"");
  if(!schoolId||!runId)return json({ok:false,error:"Select a saved timetable session."},400);
  try{
-  const run=await env.DB.prepare("SELECT id,entries_json FROM timetable_generation_runs WHERE id=? AND school_id=?").bind(runId,schoolId).first();
+  const run=await env.DB.prepare("SELECT id,academic_year_id,term_id,entries_json FROM timetable_generation_runs WHERE id=? AND school_id=?").bind(runId,schoolId).first();
   if(!run)return json({ok:false,error:"The saved timetable session was not found."},404);
   // Older deployments may not yet have the run link column. Add it before
   // deleting so a session can always remove its own entries by run ID.
