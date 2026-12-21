@@ -182,7 +182,7 @@ export async function onRequestPost({request,env}){
    }
    const groupPlanned=[];let searchNodes=0;const searchLimit=Math.max(20000,Math.min(100000,bundles.length*1500));
    const candidateSlots=bundle=>{
-    const dailySlots=slotCache.get(scheduleProfileFor(bundle.members[0].allocation)),candidates=[];
+    const dailySlots=slotCache.get(scheduleProfileFor(bundle.members[0].allocation));let candidates=[];
     for(const slot of dailySlots){
      let candidate=[slot];
      if(bundle.length===2){const next=dailySlots.find(x=>x.weekday===slot.weekday&&x.period===slot.period+1&&x.start===slot.end);if(!next)continue;candidate=[slot,next];}
