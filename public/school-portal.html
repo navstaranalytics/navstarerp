@@ -1080,7 +1080,7 @@ async function loadReportCards(ids=window.navstarReportCardIds||[]){
  const wanted=[...new Set((ids||[]).map(String))];window.navstarReportCardIds=wanted;
  if(!wanted.length){window.navstarReportCards=[];host.textContent="Generate report cards to prepare the latest class PDF.";return}
  try{
-  const d=await api("/api/data/report-cards?schoolId="+encodeURIComponent(schoolId));
+  const d=await api("/api/data/report-cards?schoolId="+encodeURIComponent(schoolId)+"&limit=5000);
   const available=new Map((d.records||[]).map(r=>[String(r.id),r])),rows=wanted.map(id=>available.get(id)).filter(Boolean);
   if(rows.length!==wanted.length)throw new Error("Some generated reports could not be retrieved. Refresh the class records and try again.");
   window.navstarReportCards=rows;
