@@ -200,7 +200,7 @@ async function validateTeacherWrite(db,user,name,values){
   if(!a)return "The assessment is not available in your school.";
   year=a.academic_year_id;term=a.term_id;grade=a.grade_level_id;stream=a.stream_id;area=a.learning_area_id;pathway=a.pathway;
   if(isCompetency){const learner=await db.prepare("SELECT pathway FROM learners WHERE id=? AND school_id=?").bind(values.learner_id,user.school_id).first();pathway=learner?.pathway??null;}
-  const enrolled=await db.prepare("SELECT 1 FROM learner_enrollments le JOIN learners l ON l.id=le.learner_id AND l.school_id=le.school_id WHERE le.learner_id=? AND le.school_id=? AND le.academic_year_id=? AND le.grade_level_id=? AND le.stream_id IS ? AND le.status='active' AND (? IS NULL OR l.pathway=?)").bind(values.learner_id,user.school_id,year,grade,stream||null,pathway,pathway).first();
+  const enrolled=await db.prepare("SELECT 1 FROM learner_enrollments le JOIN learners l ON l.id=le.learner_id AND l.school_id=le.school_id WHERE le.learner_id=? AND le.school_id=? AND le.academic_year_id=? AND le.grade_level_id=? AND (? IS NULL OR le.stream_id=?) AND le.status='active' AND (? IS NULL OR l.pathway=?)").bind(values.learner_id,user.school_id,year,grade,stream||null,stream||null,pathway,pathway).first();
   if(!enrolled)return "The learner is not enrolled in the exact class and stream for this assessment.";
   if(!isCompetency){const eligible=await validateAssessmentLearner(db,user.school_id,values.assessment_id,values.learner_id);if(eligible.error)return eligible.error;}
  }
@@ -859,11 +859,11 @@ export async function onRequestPost({request,env}){
   if(name==="assessment-results"){
     const assessment=await env.DB.prepare("SELECT academic_year_id,grade_level_id,stream_id,pathway,max_score,mark_submission_deadline FROM assessments WHERE id=? AND school_id=?").bind(values.assessment_id,schoolId).first();
     if(!assessment)return json({ok:false,error:"Assessment not found in this school."},400);
-    const roleKeys=a.user.role_keys||[a.user.role_key],deadlinePassed=assessment.mark_submission_deadline&&Date.now()>Date.parse(String(assessment.mark_submission_deadline).slice(0,10)+"T23:59:59+03:00"),canOverride=!!a.user.is_super_admin||roleKeys.some(k=>["school_admin","school_administrator"].includes(k));
+    const roleKeys=(a.user.role_keys||[a.user.role_key]).map(k=>String(k||"").toLowerCase()),deadlinePassed=assessment.mark_submission_deadline&&Date.now()>Date.parse(String(assessment.mark_submission_deadline).slice(0,10)+"T23:59:59+03:00"),canOverride=!!a.user.is_super_admin||roleKeys.some(k=>["admin","school_admin","school_administrator","school_owner","principal","headteacher","deputy_headteacher","deputy_principal","director_of_studies","deputy_director_of_studies"].includes(k));
     if(deadlinePassed&&!canOverride)return json({ok:false,error:"The mark submission deadline has passed. Contact the School Administrator for an authorised override."},403);
     if(deadlinePassed&&canOverride)await audit(env.DB,a.user,schoolId,"assessment.deadline.override","assessment",values.assessment_id);
     if(values.score!==undefined&&values.score!==null&&(Number(values.score)<0||Number(values.score)>Number(assessment.max_score)))return json({ok:false,error:"Score must be between zero and the assessment maximum."},400);
-    const enrolled=await env.DB.prepare("SELECT 1 FROM learner_enrollments le JOIN learners l ON l.id=le.learner_id AND l.school_id=le.school_id WHERE le.learner_id=? AND le.school_id=? AND le.academic_year_id=? AND le.grade_level_id=? AND (le.stream_id IS ? OR le.stream_id=?) AND le.status='active' AND (? IS NULL OR l.pathway=?)").bind(values.learner_id,schoolId,assessment.academic_year_id,assessment.grade_level_id,assessment.stream_id,assessment.stream_id,assessment.pathway,assessment.pathway).first();
+    const enrolled=await env.DB.prepare("SELECT 1 FROM learner_enrollments le JOIN learners l ON l.id=le.learner_id AND l.school_id=le.school_id WHERE le.learner_id=? AND le.school_id=? AND le.academic_year_id=? AND le.grade_level_id=? AND (? IS NULL OR le.stream_id=?) AND le.status='active' AND (? IS NULL OR l.pathway=?)").bind(values.learner_id,schoolId,assessment.academic_year_id,assessment.grade_level_id,assessment.stream_id,assessment.stream_id,assessment.pathway,assessment.pathway).first();
     if(!enrolled)return json({ok:false,error:"The learner is not actively enrolled in the assessment class or pathway."},400);
   }
 
