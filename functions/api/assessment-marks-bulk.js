@@ -16,11 +16,13 @@ export async function onRequestPost({request,env}){
  const user=await getAuthenticatedSession(request,env);if(!user)return json({ok:false,error:"Sign in to continue."},401);
  if(!user.is_super_admin&&!user.permissions?.includes("assessments.manage"))return json({ok:false,error:"You do not have permission to enter assessment marks."},403);
  let body;try{body=await request.json()}catch{return json({ok:false,error:"Invalid marks upload."},400)}
- const schoolId=user.is_super_admin?String(body.school_id||""):user.school_id,assessmentId=String(body.assessment_id||""),streamId=String(body.stream_id||""),marks=Array.isArray(body.marks)?body.marks:[];
+ const schoolId=user.is_super_admin?String(body.school_id||""):user.school_id,assessmentId=String(body.assessment_id||""),streamId=String(body.stream_id||""),marks=Array.isArray(body.marks)?body.marks:[],requestedMax=body.max_score===undefined?null:Number(body.max_score);
  if(!schoolId||(!user.is_super_admin&&body.school_id&&body.school_id!==schoolId)||!assessmentId||!marks.length||marks.length>1500)return json({ok:false,error:"Select one examination and upload between 1 and 1,500 learner marks."},400);
  try{
   const assessment=await env.DB.prepare("SELECT a.*,g.stage_name,st.name AS stream_name,la.name AS learning_area_name FROM assessments a JOIN grade_levels g ON g.id=a.grade_level_id AND g.school_id=a.school_id LEFT JOIN streams st ON st.id=a.stream_id AND st.school_id=a.school_id JOIN learning_areas la ON la.id=a.learning_area_id AND la.school_id=a.school_id WHERE a.id=? AND a.school_id=?").bind(assessmentId,schoolId).first();
   if(!assessment)return json({ok:false,error:"The selected examination does not belong to this school."},404);
+  if(requestedMax!==null&&(!Number.isInteger(requestedMax)||requestedMax<1||requestedMax>10000))return json({ok:false,error:"Marks out of must be a whole number between 1 and 10,000."},400);
+  const effectiveMax=requestedMax??Number(assessment.max_score||100);assessment.max_score=effectiveMax;
   if(String(assessment.status||"").toLowerCase()!=="published")return json({ok:false,error:"This examination is not active for marks entry. Ask the Director of Studies or administrator to release it first."},403);
   const effectiveStream=streamId||assessment.stream_id||"";
   if(assessment.stream_id&&effectiveStream&&assessment.stream_id!==effectiveStream)return json({ok:false,error:"The selected stream does not match this examination register."},403);
@@ -34,11 +36,11 @@ export async function onRequestPost({request,env}){
    const allocation=await env.DB.prepare("SELECT 1 FROM teacher_allocations WHERE school_id=? AND staff_id=? AND academic_year_id=? AND (term_id IS NULL OR term_id IS ?) AND grade_level_id=? AND (stream_id IS NULL OR stream_id=?) AND learning_area_id=? AND (pathway IS NULL OR pathway IS ?) LIMIT 1").bind(schoolId,staff.id,assessment.academic_year_id,assessment.term_id||null,assessment.grade_level_id,effectiveStream,assessment.learning_area_id,assessment.pathway||null).first();
    if(!allocation)return json({ok:false,error:"This examination is outside your allocated learning area and stream."},403);
   }
-  const seen=new Set(),statements=[];
+  const seen=new Set(),statements=[env.DB.prepare("UPDATE assessments SET max_score=? WHERE id=? AND school_id=?").bind(effectiveMax,assessmentId,schoolId)];
   for(const mark of marks){
    const learnerId=String(mark.learner_id||"").trim();if(!learnerId||seen.has(learnerId))return json({ok:false,error:"Every learner must appear only once in an upload, with a valid learner ID."},400);seen.add(learnerId);
    const score=mark.score===null||mark.score===undefined||String(mark.score).trim()===""?null:Number(mark.score),flag=String(mark.grade||mark.mark_flag||"").trim().toUpperCase(),feedback=String(mark.feedback||"").trim().slice(0,1000);
-   if(score!==null&&(!Number.isFinite(score)||score<0||score>Number(assessment.max_score||100)))return json({ok:false,error:"A mark is outside the allowed range of 0 to "+Number(assessment.max_score||100)+"."},400);
+   if(score!==null&&(!Number.isFinite(score)||score<0||score>effectiveMax||!Number.isInteger(score)))return json({ok:false,error:"A mark is outside the allowed range of 0 to "+Number(assessment.max_score||100)+"."},400);
    if(score===null&&!["X","Y"].includes(flag))return json({ok:false,error:"Each row needs a numeric mark or X (Absent) / Y (Yet to be assessed)."},400);
    const problem=await eligible(env.DB,schoolId,assessment,learnerId,effectiveStream);if(problem)return json({ok:false,error:problem+" (learner "+learnerId+")."},400);
    statements.push(env.DB.prepare("INSERT INTO assessment_results(id,school_id,assessment_id,learner_id,score,grade,feedback,status,entered_by,updated_at) VALUES(?,?,?,?,?,?,?,'submitted',?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(assessment_id,learner_id) DO UPDATE SET score=excluded.score,grade=excluded.grade,feedback=excluded.feedback,status='submitted',entered_by=excluded.entered_by,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(crypto.randomUUID(),schoolId,assessmentId,learnerId,score,score===null?flag:null,feedback,user.id));
