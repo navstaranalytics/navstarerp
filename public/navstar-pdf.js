@@ -65,6 +65,7 @@ async function downloadTimetable(options){
   const lessonCards=entries.map(entry=>{
    const areaCode=String(entry.learning_area_code||entry.catalogue_code||entry.code||String(entry.learning_area||"").trim().split(/\\s+/).map(w=>w[0]).join("").slice(0,5)).toUpperCase();
    const teacher=String(entry.teacher_code||entry.teacher||"Unassigned");
+   if(o.teacherTimetable){const subject=String(entry.learning_area||entry.learning_area_name||entry.learning_area_code||areaCode||"Learning area"),className=String(entry.teacher_class_label||entry.class_label||entry.grade_name||"Class");return '<div class="parallel-lesson teacher-lesson"><div class="subject">'+esc(subject)+'</div><div class="teacher">'+esc(className)+'</div></div>';}
    return '<div class="parallel-lesson"><div class="subject">'+(areaCode?esc(areaCode):'&nbsp;')+'</div><div class="teacher">'+esc(teacher)+'</div></div>';
   }).join("");
   return '<td class="lesson'+(entries.length>1?' parallel-cell':'')+'"'+(isDouble?' colspan="2"':'')+'>'+(lessonCards||'<div class="subject">&nbsp;</div>')+'</td>';
