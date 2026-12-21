@@ -299,6 +299,10 @@ export async function onRequestPostLogin({ request, env }) {
         ((a.school_id IS NULL AND r.role_key='super_admin') OR a.school_id IS NOT NULL)
       ORDER BY CASE WHEN r.role_key='super_admin' THEN 0 ELSE 1 END LIMIT 1
     `).bind(username).first();
+    try{
+      const registration=await env.DB.prepare("SELECT status FROM school_registration_requests WHERE username_normalized=? ORDER BY created_at DESC LIMIT 1").bind(username).first();
+      if(registration&&registration.status!=="activated")return json({ok:false,accountNotActivated:true,error:"Account not activated. Your school registration is awaiting Navstar Super Admin review, school setup and activation. You cannot access the system yet."},403);
+    }catch(error){console.error("Pending school registration lookup failed:",String(error?.message||error))}
     if(!user){
       try{
         const pending=await env.DB.prepare("SELECT id FROM school_registration_requests WHERE username_normalized=? AND status IN ('pending','reviewing','approved') LIMIT 1").bind(username).first();
