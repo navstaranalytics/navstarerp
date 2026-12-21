@@ -226,6 +226,14 @@ export async function onRequestPost({request,env}){
       const streamDayKey=String(member.allocation.grade_level_id)+":"+(member.allocation.stream_id||"");
       return !(doubleDayLoads.get(streamDayKey)||new Set()).has(slots[0].weekday);
      }));
+     // Prefer at least one teaching day between double lessons in a stream.
+     // If the remaining constraints leave no spaced option, keep the best
+     // valid alternative rather than failing timetable generation.
+     const spacedDoubleCandidates=candidates.filter(slots=>bundle.members.every(member=>{
+      const used=doubleDayLoads.get(String(member.allocation.grade_level_id)+":"+(member.allocation.stream_id||""))||new Set();
+      return !used.has(slots[0].weekday-1)&&!used.has(slots[0].weekday+1);
+     }));
+     if(spacedDoubleCandidates.length)candidates=spacedDoubleCandidates;
     }
     const freshDayCandidates=candidates.filter(slots=>bundle.members.every(member=>(dailyLoads.get(member.key)||new Map()).get(slots[0].weekday)===undefined));
     if(freshDayCandidates.length)candidates=freshDayCandidates;
