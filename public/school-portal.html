@@ -1520,7 +1520,7 @@ async function loadAcademicSetup(){
    const grade=sets.grades.find(y=>y.stage_code===area.stage_code&&y.curriculum===area.curriculum);
    const level=grade?.school_level||(/^PP/.test(area.stage_code)?"Pre-Primary":/^G[1-6]$/.test(area.stage_code)?"Primary":/^G[7-9]$/.test(area.stage_code)?"Junior School":/^G1[0-2]$/.test(area.stage_code)?"Senior School":/^STD/.test(area.stage_code)?"Primary":/^FORM/.test(area.stage_code)?"Secondary":"Other");
    const key=[area.curriculum,area.code||area.name,area.pathway||""].join("|");
-   if(!learningAreaGroups.has(key))learningAreaGroups.set(key,{curriculum:area.curriculum,level,stage_code:area.stage_code,name:area.name,code:area.code,pathway:area.pathway,mandatory:Number(area.is_mandatory)===1,weekly_lessons:Number(area.weekly_lessons)||3,double_lessons_per_week:Number(area.double_lessons_per_week)||0,rows:[]});
+   if(!learningAreaGroups.has(key))learningAreaGroups.set(key,{curriculum:area.curriculum,level:"All classes",stage_code:"",name:area.name,code:area.code,pathway:area.pathway,mandatory:Number(area.is_mandatory)===1,weekly_lessons:Number(area.weekly_lessons)||3,double_lessons_per_week:Number(area.double_lessons_per_week)||0,rows:[]});
    learningAreaGroups.get(key).rows.push(area);
   }
   const groupedAreas=[...learningAreaGroups.values()].sort((a,b)=>String(a.curriculum).localeCompare(String(b.curriculum))||String(a.level).localeCompare(String(b.level))||Number(b.mandatory)-Number(a.mandatory)||String(a.name).localeCompare(String(b.name)));
