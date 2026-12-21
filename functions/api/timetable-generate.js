@@ -136,7 +136,9 @@ export async function onRequestPost({request,env}){
    });
   };
   for(const allocation of allocations){
-   const weekly=Math.max(1,Math.min(14,Math.floor(Number(allocation.weekly_lessons)||3)));
+   const configuredWeekly=Number(allocation.weekly_lessons);
+   if(!Number.isInteger(configuredWeekly)||configuredWeekly<1||configuredWeekly>14)return json({ok:false,error:"A learning area has no valid weekly lesson requirement. Set its actual weekly lesson count in Learning Areas before generating; the timetable will not assume three lessons."},409);
+   const weekly=configuredWeekly;
    const doubles=Math.max(0,Math.min(7,Math.floor(Number(allocation.double_lessons_per_week)||0)));
    if(doubles*2>weekly)return json({ok:false,error:"A curriculum learning area has more double lessons than its weekly lesson requirement. Correct the learning-area settings before generating the timetable."},409);
    const profile=scheduleProfileFor(allocation);
