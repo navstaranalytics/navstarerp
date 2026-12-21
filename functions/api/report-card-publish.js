@@ -7,7 +7,7 @@ export async function onRequestPost({request,env}){
   if(!env.DB)return json({ok:false,error:"Database unavailable."},503);
   const actor=await getAuthenticatedSession(request,env);
   if(!actor)return json({ok:false,error:"Sign in to continue."},401);
-  if(!actor.is_super_admin&&!actor.permissions.includes("academics.manage"))return json({ok:false,error:"Your role cannot publish report cards."},403);
+  const approverRoles=new Set(["school_admin","school_owner","principal","deputy_principal","director_of_studies","deputy_director_of_studies","super_admin"]);const roleKeys=actor.role_keys||[actor.role_key];if(!actor.is_super_admin&&(!roleKeys.some(role=>approverRoles.has(String(role||"").toLowerCase()))||!actor.permissions.includes("academics.manage")))return json({ok:false,error:"Only an authorised school administrator or academic leader can publish approved report cards."},403);
   let body;try{body=await request.json()}catch{return json({ok:false,error:"Invalid report-card publishing request."},400)}
   const schoolId=actor.is_super_admin?String(body.school_id||""):actor.school_id;
   const ids=[...new Set((Array.isArray(body.report_card_ids)?body.report_card_ids:[]).map(x=>String(x||"").trim()).filter(Boolean))];
@@ -17,14 +17,14 @@ export async function onRequestPost({request,env}){
     const records=rows.results||[];
     if(records.length!==ids.length)return json({ok:false,error:"One or more report cards were not found in this school. Refresh the list and try again."},404);
     for(const row of records){
-      if(!["draft","approved"].includes(String(row.status||"draft")))return json({ok:false,error:"Only draft or approved report cards can be published. Already published or archived records were left unchanged."},409);
+      if(String(row.status||"draft")!=="approved")return json({ok:false,error:"Only report cards that have been reviewed and approved can be published. Drafts must be approved first."},409);
       let report;try{report=JSON.parse(row.report_data_json||"{}")}catch{return json({ok:false,error:"A selected report card contains invalid report data. Correct it before publishing."},409)}
       if(!report.learner?.id||!Array.isArray(report.learningAreas)||report.learningAreas.length===0)return json({ok:false,error:"Every selected report card must contain learner details and at least one assessed learning area before publishing."},409);
       const learner=await env.DB.prepare("SELECT id FROM learners WHERE id=? AND school_id=? AND status='active'").bind(row.learner_id,schoolId).first();
       if(!learner)return json({ok:false,error:"A selected report belongs to a learner who is no longer active in this school. Review the report before publishing."},409);
     }
     const publishedAt=new Date().toISOString();
-    const statements=records.map(row=>env.DB.prepare("UPDATE report_cards SET status='published',published_at=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND school_id=? AND status IN ('draft','approved')").bind(publishedAt,row.id,schoolId));
+    const statements=records.map(row=>env.DB.prepare("UPDATE report_cards SET status='published',published_at=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND school_id=? AND status='approved'").bind(publishedAt,row.id,schoolId));
     await env.DB.batch(statements);
     const verify=await env.DB.prepare("SELECT id,status,published_at FROM report_cards WHERE school_id=? AND id IN ("+ids.map(()=>"?").join(",")+") AND status='published'").bind(schoolId,...ids).all();
     if((verify.results||[]).length!==ids.length)throw new Error("Report publication read-back verification failed.");
