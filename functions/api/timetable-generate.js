@@ -154,7 +154,8 @@ export async function onRequestPost({request,env}){
     for(const slot of dailySlots){
      let candidate=[slot];
      if(bundle.length===2){const next=dailySlots.find(x=>x.weekday===slot.weekday&&x.period===slot.period+1&&x.start===slot.end);if(!next)continue;candidate=[slot,next];}
-     if(candidate.every(x=>bundle.members.every(member=>canUse(member.allocation,x))))candidates.push(candidate);
+     const distinctTeachers=bundle.members.every((member,index)=>!member.allocation.staff_id||bundle.members.slice(0,index).every(other=>String(other.allocation.staff_id||"")!==String(member.allocation.staff_id)));
+     if(distinctTeachers&&candidate.every(x=>bundle.members.every(member=>canUse(member.allocation,x))))candidates.push(candidate);
     }
     // Prefer a balanced weekly spread: avoid repeating the same learning area
     // on adjacent days, avoid stacking its lessons on one day, and vary periods.
