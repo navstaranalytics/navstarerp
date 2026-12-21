@@ -17,7 +17,7 @@ export async function onRequestPost({request,env}){
  if(!user.is_super_admin&&!user.permissions?.includes("assessments.manage"))return json({ok:false,error:"You do not have permission to enter assessment marks."},403);
  let body;try{body=await request.json()}catch{return json({ok:false,error:"Invalid marks upload."},400)}
  const schoolId=user.is_super_admin?String(body.school_id||""):user.school_id,assessmentId=String(body.assessment_id||""),marks=Array.isArray(body.marks)?body.marks:[];
- if(!schoolId||(!user.is_super_admin&&body.school_id&&body.school_id!==schoolId)||!assessmentId||!marks.length||marks.length>1000)return json({ok:false,error:"Select one examination and upload between 1 and 1,000 learner marks."},400);
+ if(!schoolId||(!user.is_super_admin&&body.school_id&&body.school_id!==schoolId)||!assessmentId||!marks.length||marks.length>1500)return json({ok:false,error:"Select one examination and upload between 1 and 1,500 learner marks."},400);
  try{
   const assessment=await env.DB.prepare("SELECT a.*,g.stage_name,st.name AS stream_name,la.name AS learning_area_name FROM assessments a JOIN grade_levels g ON g.id=a.grade_level_id AND g.school_id=a.school_id LEFT JOIN streams st ON st.id=a.stream_id AND st.school_id=a.school_id JOIN learning_areas la ON la.id=a.learning_area_id AND la.school_id=a.school_id WHERE a.id=? AND a.school_id=?").bind(assessmentId,schoolId).first();
   if(!assessment)return json({ok:false,error:"The selected examination does not belong to this school."},404);
@@ -37,7 +37,7 @@ export async function onRequestPost({request,env}){
    const problem=await eligible(env.DB,schoolId,assessment,learnerId);if(problem)return json({ok:false,error:problem+" (learner "+learnerId+")."},400);
    statements.push(env.DB.prepare("INSERT INTO assessment_results(id,school_id,assessment_id,learner_id,score,grade,feedback,status,entered_by,updated_at) VALUES(?,?,?,?,?,?,?,'submitted',?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(assessment_id,learner_id) DO UPDATE SET score=excluded.score,grade=excluded.grade,feedback=excluded.feedback,status='submitted',entered_by=excluded.entered_by,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(crypto.randomUUID(),schoolId,assessmentId,learnerId,score,score===null?flag:null,feedback,user.id));
   }
-  await env.DB.batch(statements);
+  for(let offset=0;offset<statements.length;offset+=500)await env.DB.batch(statements.slice(offset,offset+500));
   const saved=await env.DB.prepare("SELECT COUNT(*) AS total FROM assessment_results WHERE school_id=? AND assessment_id=? AND learner_id IN ("+marks.map(()=>"?").join(",")+")").bind(schoolId,assessmentId,...marks.map(x=>String(x.learner_id))).first();
   if(Number(saved?.total||0)!==marks.length)throw new Error("Not all uploaded marks were verified after saving.");
   try{await env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,school_id,action,resource_type,resource_id,outcome,details_json) VALUES(?,?,?,?,?,?,'success',?)").bind(crypto.randomUUID(),user.id,schoolId,"assessment.marks.bulk_saved","assessment",assessmentId,JSON.stringify({count:marks.length,grade_level_id:assessment.grade_level_id,stream_id:assessment.stream_id,learning_area_id:assessment.learning_area_id})).run()}catch(error){console.warn("Bulk mark audit failed",String(error?.message||error))}
