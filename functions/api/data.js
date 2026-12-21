@@ -136,7 +136,7 @@ async function schoolScope(request,user,cfg){
   if(!user.is_super_admin&&requested&&requested!==user.school_id)return {error:json({ok:false,error:"You cannot access another school's workspace."},403)};
   return {schoolId};
 }
-function teacherLimited(user){const roles=user.role_keys||[user.role_key];return !user.is_super_admin&&roles.some(r=>["teacher","class_teacher","subject_teacher","senior_teacher","hod","head_of_department"].includes(r))&&!user.permissions.includes("academics.manage")&&!user.permissions.includes("allocations.manage")}
+function teacherLimited(user){const roles=(user.role_keys||[user.role_key]).map(r=>String(r||"").toLowerCase());const leadership=["admin","school_admin","school_administrator","school_owner","principal","headteacher","deputy_headteacher","deputy_principal","director_of_studies","deputy_director_of_studies","super_admin"];return !user.is_super_admin&&!roles.some(r=>leadership.includes(r))}
 
 async function validateCompetencyRecord(db,name,schoolId,values,user){
  const one=async(table,recordId)=>recordId?db.prepare("SELECT * FROM "+table+" WHERE id=? AND school_id=?").bind(recordId,schoolId).first():null;
@@ -200,8 +200,8 @@ async function validateTeacherWrite(db,user,name,values){
   if(!a)return "The assessment is not available in your school.";
   year=a.academic_year_id;term=a.term_id;grade=a.grade_level_id;stream=a.stream_id;area=a.learning_area_id;pathway=a.pathway;
   if(isCompetency){const learner=await db.prepare("SELECT pathway FROM learners WHERE id=? AND school_id=?").bind(values.learner_id,user.school_id).first();pathway=learner?.pathway??null;}
-  const enrolled=await db.prepare("SELECT 1 FROM learner_enrollments le JOIN learners l ON l.id=le.learner_id AND l.school_id=le.school_id WHERE le.learner_id=? AND le.school_id=? AND le.academic_year_id=? AND le.grade_level_id=? AND (? IS NULL OR le.stream_id=?) AND le.status='active' AND (? IS NULL OR l.pathway=?)").bind(values.learner_id,user.school_id,year,grade,stream||null,stream||null,pathway,pathway).first();
-  if(!enrolled)return "The learner is not enrolled in the exact class and stream for this assessment.";
+  const enrolled=await db.prepare("SELECT le.stream_id FROM learner_enrollments le JOIN learners l ON l.id=le.learner_id AND l.school_id=le.school_id WHERE le.learner_id=? AND le.school_id=? AND le.academic_year_id=? AND le.grade_level_id=? AND (? IS NULL OR le.stream_id=?) AND le.status='active' AND (? IS NULL OR l.pathway=?) LIMIT 1").bind(values.learner_id,user.school_id,year,grade,stream||null,stream||null,pathway,pathway).first();
+  if(!enrolled)return "The learner is not actively enrolled in the selected class or pathway for this examination.";stream=enrolled.stream_id||null;
   if(!isCompetency){const eligible=await validateAssessmentLearner(db,user.school_id,values.assessment_id,values.learner_id);if(eligible.error)return eligible.error;}
  }
  if(name==="attendance-records"){
@@ -212,9 +212,9 @@ async function validateTeacherWrite(db,user,name,values){
   if(!enrolled)return "The learner is not enrolled in the class for this attendance session.";
  }
  if(!year||!grade)return "Academic year and grade are required for your allocated teaching scope.";
- if(name==="assessment-results"&&!stream)return "Teacher marks can only be entered for a stream-specific assessment. Ask the administrator to select your allocated stream.";
- let sql="SELECT 1 FROM teacher_allocations ta WHERE ta.school_id=? AND ta.staff_id=? AND ta.academic_year_id=? AND ta.grade_level_id=? AND "+(name==="assessment-results"?"ta.stream_id=?":"(ta.stream_id IS NULL OR ta.stream_id IS ? OR ta.stream_id=?)")+" AND (ta.term_id IS NULL OR ta.term_id=?)";
- const args=name==="assessment-results"?[user.school_id,staff.id,year,grade,stream,term??null]:[user.school_id,staff.id,year,grade,stream,stream,term??null];
+ 
+ let sql="SELECT 1 FROM teacher_allocations ta WHERE ta.school_id=? AND ta.staff_id=? AND ta.academic_year_id=? AND ta.grade_level_id=? AND "+"(ta.stream_id IS NULL OR ta.stream_id IS ? OR ta.stream_id=?)"+" AND (ta.term_id IS NULL OR ta.term_id=?)";
+ const args=[user.school_id,staff.id,year,grade,stream,stream,term??null];
  if(pathway!==undefined){sql+=" AND (ta.pathway IS NULL OR ta.pathway=?)";args.push(pathway??null)}
  if(area){sql+=" AND ta.learning_area_id=?";args.push(area)}
  const allocation=await db.prepare(sql+" LIMIT 1").bind(...args).first();
