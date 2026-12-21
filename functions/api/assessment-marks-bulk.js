@@ -1,6 +1,6 @@
 import { getAuthenticatedSession } from "./auth.js";
 const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
-const teacherLimited=user=>{const roles=user.role_keys||[user.role_key];return !user.is_super_admin&&roles.some(r=>["teacher","class_teacher","subject_teacher","senior_teacher","hod","head_of_department"].includes(r))&&!user.permissions?.includes("academics.manage")&&!user.permissions?.includes("allocations.manage")};
+const teacherLimited=user=>{const roles=(user.role_keys||[user.role_key]).map(r=>String(r||"").toLowerCase());const leadership=["school_admin","school_owner","principal","headteacher","deputy_principal","director_of_studies","deputy_director_of_studies","super_admin"];return !user.is_super_admin&&!roles.some(r=>leadership.includes(r))&&roles.some(r=>["teacher","class_teacher","subject_teacher","senior_teacher","hod","head_of_department"].includes(r))};
 async function eligible(db,schoolId,assessment,learnerId,streamId){
  const row=await db.prepare("SELECT le.id,l.pathway FROM learner_enrollments le JOIN learners l ON l.id=le.learner_id AND l.school_id=le.school_id WHERE le.school_id=? AND le.learner_id=? AND le.academic_year_id=? AND le.grade_level_id=? AND (? IS NULL OR le.stream_id=?) AND le.status='active' AND (? IS NULL OR l.pathway=?) LIMIT 1").bind(schoolId,learnerId,assessment.academic_year_id,assessment.grade_level_id,streamId||null,streamId||null,assessment.pathway||null,assessment.pathway||null).first();
  if(!row)return "Learner is not actively enrolled in the selected class and stream.";
@@ -24,7 +24,7 @@ export async function onRequestPost({request,env}){
   const effectiveStream=streamId||assessment.stream_id||"";
   if(assessment.stream_id&&effectiveStream&&assessment.stream_id!==effectiveStream)return json({ok:false,error:"The selected stream does not match this examination register."},403);
   const deadline=String(assessment.mark_submission_deadline||"").slice(0,10),today=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Nairobi",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-  const roles=user.role_keys||[user.role_key],canOverrideDeadline=!!user.is_super_admin||roles.some(r=>["school_admin","school_owner","principal","director_of_studies","deputy_principal","deputy_director_of_studies"].includes(String(r||"").toLowerCase()))||user.permissions?.includes("academics.manage");
+  const roles=user.role_keys||[user.role_key],canOverrideDeadline=!!user.is_super_admin||roles.some(r=>["school_admin","school_owner","principal","director_of_studies","deputy_principal","deputy_director_of_studies"].includes(String(r||"").toLowerCase()));
   if(deadline&&today>deadline&&!canOverrideDeadline)return json({ok:false,error:"Marks submission deadline has passed. Submission declined. Request the School Administrator or Director of Studies to extend the deadline."},403);
   if(teacherLimited(user)){
    if(!effectiveStream)return json({ok:false,error:"Select one of your allocated streams before entering marks."},403);
