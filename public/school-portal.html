@@ -1130,9 +1130,16 @@ async function loadTimetableArchive(){
     scopeEntries.forEach(x=>{const key=String(x.grade_level_id||x.grade_name||"")+"|"+String(x.stream_id||"");if(!classMap.has(key)){const grade=gradeName(x.grade_level_id),stream=streamName(x.stream_id)||x.stream_name||"";classMap.set(key,{key,label:grade+(stream?" · "+stream:"")})}x._class_key=key});
     const classes=[...classMap.values()].sort((a,b)=>a.label.localeCompare(b.label));
     const yearLabel=yearById.get(String(latestEntry._year||""))?.name||latestEntry._year||"Academic year",termLabel=termById.get(String(latestEntry._term||""))?.name||(latestEntry._term?"Selected term":"All terms");
-    open.disabled=true;const oldLabel=open.textContent;open.textContent="Preparing whole-school PDF…";
-    try{const result=await window.NavstarPDF.downloadWholeSchoolDaily({schoolName:$("schoolName")?.textContent||"School",academicYearLabel:yearLabel,termLabel,days:dayValues.map(value=>({value,label:weekdayNames[value]})),periods,breaks,classes,items:scopeEntries});message("autoTimetableNotice","Whole-school daily timetable PDF downloaded ("+result.pages+" daily pages).")}
-    catch(error){message("autoTimetableNotice",error.message||"The whole-school PDF could not be generated.",true)}
+    const previewWindow=window.open("about:blank","_blank");
+    if(!previewWindow){message("autoTimetableNotice","The whole-school timetable preview could not be opened. Allow pop-ups for this site, then try again.",true);return}
+    open.disabled=true;const oldLabel=open.textContent;open.textContent="Preparing whole-school timetable…";
+    try{
+     const result=await window.NavstarPDF.downloadWholeSchoolDaily({schoolName:$("schoolName")?.textContent||"School",academicYearLabel:yearLabel,termLabel,days:dayValues.map(value=>({value,label:weekdayNames[value]})),periods,breaks,classes,items:scopeEntries,popup:previewWindow});
+     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+     previewWindow.focus();previewWindow.print();
+     message("autoTimetableNotice","Whole-school timetable is ready: "+result.pages+" landscape A4 daily pages. Choose Save as PDF in the print dialog.");
+    }
+    catch(error){if(!previewWindow.closed)previewWindow.close();message("autoTimetableNotice",error.message||"The whole-school PDF could not be prepared.",true)}
     finally{open.disabled=false;open.textContent=oldLabel}
     return;
    }
