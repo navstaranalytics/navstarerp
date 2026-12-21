@@ -417,8 +417,11 @@ for(const file of moduleFiles){
   if(result.status!==0)throw new Error("Repository-wide JavaScript module syntax error in "+file+":\n"+result.stderr);
 }
 const schoolPortalSource=fs.readFileSync("public/school-portal.html","utf8");
-const staffStateAt=schoolPortalSource.indexOf("let staffRows=[],staffSubjectRows=[],staffAreaCatalogue=[];");
+const staffStateAt=schoolPortalSource.indexOf("let schoolStaffRows=[],staffSubjectRows=[],staffAreaCatalogue=[];");
 const schoolBootAt=schoolPortalSource.indexOf("boot();");
 assert.ok(staffStateAt>=0&&schoolBootAt>staffStateAt,"Shared staff state must be initialized before school boot can call staff-dependent workspace code.");
-assert.equal((schoolPortalSource.match(/let staffRows=\[\],staffSubjectRows=\[\],staffAreaCatalogue=\[\];/g)||[]).length,1,"Staff state must have one shared declaration to avoid shadowing and temporal-dead-zone errors.");
+assert.equal((schoolPortalSource.match(/let schoolStaffRows=\\[\\],staffSubjectRows=\\[\\],staffAreaCatalogue=\\[\\];/g)||[]).length,1,"Staff state must have one shared declaration to avoid shadowing and temporal-dead-zone errors.");
+assert.equal((schoolPortalSource.match(/\\bstaffRows\\b/g)||[]).length,0,"Legacy staffRows identifiers must not shadow shared school staff state.");
+assert.match(schoolPortalSource,/data-parallel-pick-a[\\s\\S]*?data-parallel-pick-b/,"Optional timetable blocks must require two separate learning-area selections.");
+assert.match(schoolPortalSource,/const scheduleProfiles=/,"Timetable setup must group schedule options by curriculum stage, not individual class.");
 console.log("Repository-wide audit passed: "+htmlFiles.length+" HTML pages, "+moduleFiles.length+" JavaScript modules, all inline scripts, and staff-state initialization order.");
