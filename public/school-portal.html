@@ -1089,6 +1089,10 @@ async function loadTimetableArchive(){
     if(!teacher.value){message("autoTimetableNotice","Choose a teacher first.",true);return}
     selected=selected.filter(x=>String(x.staff_id||"")===String(teacher.value));
     if(!selected.length){message("autoTimetableNotice","No saved lessons are allocated to this teacher.",true);return}
+    // Reserve the preview synchronously inside the user's click. Opening it
+    // after preparing the timetable can be rejected by browser popup policy.
+    const previewWindow=window.open("about:blank","_blank");
+    if(!previewWindow){message("autoTimetableNotice","The timetable preview could not be opened. Please allow pop-ups for this site, then try again.",true);return}
     const teacherName=teacher.options[teacher.selectedIndex]?.text||selected[0].teacher||"Teacher";
     const dayNames={1:"Monday",2:"Tuesday",3:"Wednesday",4:"Thursday",5:"Friday",6:"Saturday",7:"Sunday"};
     const gradeNames=new Map(gradeRecords.map(x=>[String(x.id),String(x.stage_name||x.stage_code||"Class")]));
@@ -1124,25 +1128,30 @@ async function loadTimetableArchive(){
     const periods=slots.map(x=>({number:x.number,start:x.start,end:x.end})).filter(x=>Number(x.number)>0);
 
     open.disabled=true;const oldLabel=open.textContent;open.textContent="Preparing teacher timetable…";
-    try{const schoolLabel=$("schoolName")?.textContent||"School";await window.NavstarPDF.downloadTimetable({title:"TEACHER "+teacherName.toLocaleUpperCase(),heading:"WEEKLY TEACHING TIMETABLE",schoolName:schoolLabel,classLabel:"TEACHER "+teacherName.toLocaleUpperCase(),teacherName,teacherTimetable:true,days,periods,breaks:teacherBreaks,items:teacherItems,footerNote:"Navstar Systems · Teacher teaching assignments"});message("autoTimetableNotice","Teacher timetable prepared with all allocated classes, learning areas, breaks, lunch and games.");}
+    try{const schoolLabel=$("schoolName")?.textContent||"School";await window.NavstarPDF.downloadTimetable({title:"TEACHER "+teacherName.toLocaleUpperCase(),heading:"WEEKLY TEACHING TIMETABLE",schoolName:schoolLabel,classLabel:"TEACHER "+teacherName.toLocaleUpperCase(),teacherName,teacherTimetable:true,days,periods,breaks:teacherBreaks,items:teacherItems,footerNote:"Navstar Systems · Teacher teaching assignments",popup:previewWindow});message("autoTimetableNotice","Teacher timetable prepared with all allocated classes, learning areas, breaks, lunch and games.");}
     catch(error){message("autoTimetableNotice",error.message||"The teacher timetable could not be prepared.",true)}
     finally{open.disabled=false;open.textContent=oldLabel}
     return;
    }
    if(!selected.length){message("autoTimetableNotice","No saved timetable entries match that selection.",true);return}
+   // Open the one preview window before any PDF work; append each class
+   // timetable into this document rather than triggering blocked popups.
+   const previewWindow=window.open("about:blank","_blank");
+   if(!previewWindow){message("autoTimetableNotice","The timetable preview could not be opened. Please allow pop-ups for this site, then try again.",true);return}
    const groups=new Map();selected.forEach(x=>{const key=[x._year,x._term,x.grade_level_id||x.grade_name,x.stream_id||"",x.schedule_profile||"default"].join("|");if(!groups.has(key))groups.set(key,{grade:gradeById.get(String(x.grade_level_id||""))?(gradeById.get(String(x.grade_level_id)).stage_name||gradeById.get(String(x.grade_level_id)).stage_code||"Class"):String(x.grade_name||"Class").split(" · ")[0],stream:streamById.get(String(x.stream_id||""))?.name||x.stream_name||"",profile:x.schedule_profile||"default",items:[],config:x._config,created:x._created_at});const g=groups.get(key);g.items.push(x);if(String(x._created_at)>String(g.created)){g.created=x._created_at;g.config=x._config}});
    const weekdayNames={1:"Monday",2:"Tuesday",3:"Wednesday",4:"Thursday",5:"Friday",6:"Saturday",7:"Sunday"};
    const toMinutes=value=>{const [h,m]=String(value||"08:00").split(":").map(Number);return h*60+m};
    const fmt=value=>String(Math.floor(value/60)%24).padStart(2,"0")+":"+String(value%60).padStart(2,"0");
    open.disabled=true;const oldLabel=open.textContent;open.textContent="Preparing PDFs…";
    try{
+    let groupIndex=0;
     for(const group of groups.values()){
      const schedule=(group.config?.stage_schedules||{})[group.profile]||{},count=Math.max(2,Math.min(20,Number(schedule.lessons_per_day)||Math.max(2,...group.items.map(x=>Number(x.period)||0)))),duration=Math.max(25,Number(schedule.period_minutes)||40),breaks=(schedule.breaks||[]).slice().sort((a,b)=>Number(a.after_period)-Number(b.after_period));
      let cursor=toMinutes(schedule.start_time||"08:00");const periods=[];
      for(let n=1;n<=count;n++){const start=fmt(cursor),end=fmt(cursor+duration);periods.push({number:n,start,end});cursor+=duration;const br=breaks.find(x=>Number(x.after_period)===n);if(br){br.start=fmt(cursor);br.end=fmt(cursor+Number(br.duration_minutes||0));cursor+=Number(br.duration_minutes||0)}}
      const days=(schedule.days||[1,2,3,4,5]).map(Number).filter(n=>n>=1&&n<=7).map(n=>({value:n,label:weekdayNames[n]}));
      const schoolLabel=$("schoolName")?.textContent||"School";const streamRecord=streamById.get(String(group.items[0]?.stream_id||"")),streamLabel=streamRecord?.name||group.items[0]?.stream_name||"",termLabel=termById.get(String(group.items[0]?._term||""))?.name||"",classLabel=group.grade+(streamLabel?" - "+streamLabel:"")+(termLabel?" - "+termLabel:""),title=classLabel+" · "+schoolLabel;
-     await window.NavstarPDF.downloadTimetable({title,heading:"WEEKLY CLASS TIMETABLE",schoolName:schoolLabel,classLabel,days,periods,breaks,items:group.items,footerNote:"Navstar Systems · Generated "+new Date(group.created).toLocaleString()});
+     await window.NavstarPDF.downloadTimetable({title,heading:"WEEKLY CLASS TIMETABLE",schoolName:schoolLabel,classLabel,days,periods,breaks,items:group.items,footerNote:"Navstar Systems · Generated "+new Date(group.created).toLocaleString(),popup:previewWindow,append:groupIndex++>0});
     }
     message("autoTimetableNotice",groups.size+" timetable PDF(s) prepared in the selected scope.");
    }catch(error){message("autoTimetableNotice",error.message||"The timetable PDF could not be prepared.",true)}
