@@ -24,7 +24,7 @@ export async function onRequestPost({request,env}){
   const effectiveStream=streamId||assessment.stream_id||"";
   if(assessment.stream_id&&effectiveStream&&assessment.stream_id!==effectiveStream)return json({ok:false,error:"The selected stream does not match this examination register."},403);
   const deadline=String(assessment.mark_submission_deadline||"").slice(0,10),today=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Nairobi",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-  const roles=user.role_keys||[user.role_key],canOverrideDeadline=!!user.is_super_admin||roles.some(r=>["school_admin","school_administrator","school_owner","principal","director_of_studies","deputy_principal","deputy_director_of_studies"].includes(String(r||"").toLowerCase()));
+  const roles=user.role_keys||[user.role_key],canOverrideDeadline=!!user.is_super_admin||roles.some(r=>["admin","school_admin","school_administrator","school_owner","principal","headteacher","deputy_headteacher","director_of_studies","deputy_principal","deputy_director_of_studies"].includes(String(r||"").toLowerCase()));
   if(deadline&&today>deadline&&!canOverrideDeadline)return json({ok:false,error:"Marks submission deadline has passed. Submission declined. Request the School Administrator or Director of Studies to extend the deadline."},403);
   if(teacherLimited(user)){
    if(!effectiveStream)return json({ok:false,error:"Select one of your allocated streams before entering marks."},403);
