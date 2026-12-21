@@ -133,7 +133,7 @@ export async function onRequestPost({request,env}){
   for(const groupTasks of taskGroups.values()){
    const groupPlanned=[];
    let searchNodes=0;
-   const searchLimit=180000;
+   const searchLimit=6000;
    const candidateSlots=task=>{
     const {allocation,length}=task,dailySlots=slotCache.get(scheduleProfileFor(allocation)),dailyLoad=dailyLoads.get(task.key);
     const candidates=[];
