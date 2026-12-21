@@ -68,7 +68,8 @@ export async function onRequestPost({request,env}){
     const sameClass=sameGrade&&(x.stream_id===allocation.stream_id||!x.stream_id||!allocation.stream_id);
     const parallelOptions=blockLessons&&sameGrade&&x.pathway&&allocation.pathway&&x.pathway!==allocation.pathway&&x.stream_id===allocation.stream_id;
     const sameTeacher=allocation.staff_id&&x.staff_id===allocation.staff_id;
-    const explicitParallel=sameGrade&&x.stream_id===allocation.stream_id&&parallelPairs.has([String(x.learning_area_id),String(allocation.learning_area_id)].sort().join("|"));\n    return (sameClass&&!parallelOptions&&!explicitParallel)||sameTeacher;
+    const explicitParallel=sameGrade&&x.stream_id===allocation.stream_id&&parallelPairs.has([String(x.learning_area_id),String(allocation.learning_area_id)].sort().join("|"));
+    return (sameClass&&!parallelOptions&&!explicitParallel)||sameTeacher;
    });
   };
   for(const allocation of allocations){
