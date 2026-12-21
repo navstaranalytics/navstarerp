@@ -1091,12 +1091,12 @@ async function loadTimetableArchive(){
    open.disabled=true;const oldLabel=open.textContent;open.textContent="Preparing PDFs…";
    try{
     for(const group of groups.values()){
-     const schedule=(group.config?.stage_schedules||{})[group.profile]||{},count=Math.max(2,Math.min(20,Number(schedule.lessons_per_day)||Math.max(...group.items.map(x=>Number(x.period)||0),12))),duration=Math.max(25,Number(schedule.period_minutes)||40),breaks=(schedule.breaks||[]).slice().sort((a,b)=>Number(a.after_period)-Number(b.after_period));
+     const schedule=(group.config?.stage_schedules||{})[group.profile]||{},count=Math.max(2,Math.min(20,Number(schedule.lessons_per_day)||Math.max(2,...group.items.map(x=>Number(x.period)||0)))),duration=Math.max(25,Number(schedule.period_minutes)||40),breaks=(schedule.breaks||[]).slice().sort((a,b)=>Number(a.after_period)-Number(b.after_period));
      let cursor=toMinutes(schedule.start_time||"08:00");const periods=[];
      for(let n=1;n<=count;n++){const start=fmt(cursor),end=fmt(cursor+duration);periods.push({number:n,start,end});cursor+=duration;const br=breaks.find(x=>Number(x.after_period)===n);if(br){br.start=fmt(cursor);br.end=fmt(cursor+Number(br.duration_minutes||0));cursor+=Number(br.duration_minutes||0)}}
      const days=(schedule.days||[1,2,3,4,5]).map(Number).filter(n=>n>=1&&n<=7).map(n=>({value:n,label:weekdayNames[n]}));
      const title=group.grade+(group.stream&&group.stream!=="All streams"?" ("+group.stream+")":"");
-     await window.NavstarPDF.downloadTimetable({title,schoolName:$("schoolName")?.textContent||"School",days,periods,breaks,items:group.items,footerNote:"Navstar Systems · Generated "+new Date(group.created).toLocaleString()});
+     await window.NavstarPDF.downloadTimetable({title,schoolName:title,days,periods,breaks,items:group.items,footerNote:"Navstar Systems · Generated "+new Date(group.created).toLocaleString()});
     }
     message("autoTimetableNotice",groups.size+" timetable PDF(s) prepared in the selected scope.");
    }catch(error){message("autoTimetableNotice",error.message||"The timetable PDF could not be prepared.",true)}
