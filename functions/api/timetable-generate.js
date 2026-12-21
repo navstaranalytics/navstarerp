@@ -47,18 +47,35 @@ export async function onRequestPost({request,env}){
   const allAreas=areaRows.results||[],gradeIds=grades.map(x=>x.id);
   const streamRows=await env.DB.prepare("SELECT id,grade_level_id,name FROM streams WHERE school_id=? AND status='active' AND grade_level_id IN ("+gradeIds.map(()=>"?").join(",")+") ORDER BY grade_level_id,name").bind(schoolId,...gradeIds).all();
   const streamsByGrade=new Map();for(const st of streamRows.results||[]){if(!streamsByGrade.has(st.grade_level_id))streamsByGrade.set(st.grade_level_id,[]);streamsByGrade.get(st.grade_level_id).push(st)}
-  const teacherRows=await env.DB.prepare("SELECT ta.staff_id,ta.grade_level_id,ta.stream_id,ta.learning_area_id,ta.pathway,sp.user_id,sp.staff_number,u.full_name AS teacher_name,sp.employment_status FROM teacher_allocations ta JOIN staff_profiles sp ON sp.id=ta.staff_id AND sp.school_id=ta.school_id LEFT JOIN users u ON u.id=sp.user_id WHERE ta.school_id=? AND ta.academic_year_id=? AND (ta.term_id IS NULL OR ta.term_id IS ?) AND sp.employment_status='active'").bind(schoolId,yearId,termId).all();
+  const registeredClasses=await env.DB.prepare("SELECT id,grade_level_id,stream_id FROM classes WHERE school_id=? AND academic_year_id=? AND status='active' AND grade_level_id IN ("+gradeIds.map(()=>"?").join(",")+") ORDER BY grade_level_id,stream_id").bind(schoolId,yearId,...gradeIds).all();
+  const classRows=registeredClasses.results||[];
+  if(!classRows.length)return json({ok:false,error:"No active registered classes were found for this academic year. Create the class and stream records before generating timetables."},409);
+  const teacherRows=await env.DB.prepare("SELECT ta.id,ta.staff_id,ta.grade_level_id,ta.stream_id,ta.learning_area_id,ta.pathway,ta.term_id,sp.user_id,sp.staff_number,u.full_name AS teacher_name,sp.employment_status FROM teacher_allocations ta JOIN staff_profiles sp ON sp.id=ta.staff_id AND sp.school_id=ta.school_id LEFT JOIN users u ON u.id=sp.user_id WHERE ta.school_id=? AND ta.academic_year_id=? AND (ta.term_id IS NULL OR ta.term_id IS ?) AND sp.employment_status='active'").bind(schoolId,yearId,termId).all();
   const teacherAssignments=teacherRows.results||[];
-  let allocations=[];
+  const normalPath=v=>String(v||"").toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g," ").trim();
+  const areaPaths=area=>{let v=area.pathway;if(typeof v==="string"&&v.trim().startsWith("[")){try{v=JSON.parse(v)}catch{}}return (Array.isArray(v)?v:(v?[v]:[])).map(normalPath).filter(Boolean)};
+  const resolveTeacher=(grade,area,streamId)=>{
+   const paths=areaPaths(area);
+   let matches=teacherAssignments.filter(t=>t.grade_level_id===grade.id&&t.learning_area_id===area.id&&(!t.stream_id||t.stream_id===streamId)&&(!paths.length?!t.pathway:paths.includes(normalPath(t.pathway))));
+   if(termId){const termSpecific=matches.filter(t=>t.term_id===termId);if(termSpecific.length)matches=termSpecific;else matches=matches.filter(t=>!t.term_id)}else matches=matches.filter(t=>!t.term_id);
+   const exactStream=matches.filter(t=>t.stream_id===streamId);if(exactStream.length)matches=exactStream;else matches=matches.filter(t=>!t.stream_id);
+   const unique=[...new Map(matches.map(t=>[String(t.staff_id),t])).values()];
+   if(unique.length>1)return {conflict:unique.map(t=>t.teacher_name||t.staff_number||t.staff_id)};
+   return {teacher:unique[0]||null};
+  };
+  let allocations=[],allocationConflicts=[];
   for(const grade of grades){
    const matchingAreas=allAreas.filter(area=>String(area.curriculum||"").trim().toLowerCase()===String(grade.curriculum||"").trim().toLowerCase()&&String(area.stage_code||"").trim().toLowerCase()===String(grade.stage_code||"").trim().toLowerCase());
-   const classStreams=combinedClassTimetable?[]:(streamsByGrade.get(grade.id)||[]),targets=classStreams.length?classStreams:[null];
+   const gradeClasses=classRows.filter(c=>c.grade_level_id===grade.id);
+   const targets=combinedClassTimetable?[null]:gradeClasses.map(c=>({id:c.stream_id,name:(streamRows.results||[]).find(st=>st.id===c.stream_id)?.name||"Stream"}));
    for(const area of matchingAreas)for(const stream of targets){
-    const matches=teacherAssignments.filter(t=>t.grade_level_id===grade.id&&t.learning_area_id===area.id&&(!t.stream_id||!stream||t.stream_id===stream.id));
-    const chosen=matches.find(t=>stream&&t.stream_id===stream.id)||matches.find(t=>!t.stream_id)||null;
-    allocations.push({...grade,grade_level_id:grade.id,stream_id:stream?.id||null,stream_name:stream?.name||"All streams",learning_area_id:area.id,area_name:area.name,subject_type:area.subject_type,is_mandatory:area.is_mandatory,weekly_lessons:area.weekly_lessons,double_lessons_per_week:area.double_lessons_per_week,staff_id:chosen?.staff_id||null,user_id:chosen?.user_id||null,staff_number:chosen?.staff_number||null,teacher_name:chosen?.teacher_name||null,employment_status:chosen?"active":null,pathway:chosen?.pathway||area.pathway||null});
+    const resolved=resolveTeacher(grade,area,stream?.id||null);
+    if(resolved.conflict)allocationConflicts.push({class:grade.grade_name,stream:stream?.name||"All streams",learningArea:area.name,teachers:resolved.conflict});
+    const chosen=resolved.teacher||null;
+    allocations.push({...grade,grade_level_id:grade.id,stream_id:stream?.id||null,stream_name:stream?.name||"All streams",learning_area_id:area.id,area_name:area.name,subject_type:area.subject_type,is_mandatory:area.is_mandatory,weekly_lessons:area.weekly_lessons,double_lessons_per_week:area.double_lessons_per_week,staff_id:chosen?.staff_id||null,user_id:chosen?.user_id||null,staff_number:chosen?.staff_number||null,teacher_name:chosen?.teacher_name||null,employment_status:chosen?"active":null,pathway:chosen?.pathway||null});
    }
   }
+  if(allocationConflicts.length)return json({ok:false,error:"Conflicting teacher allocations were found. Each class, stream, learning area and pathway must resolve to one teacher. Correct the duplicate assignments before generating.",allocationConflicts:allocationConflicts.slice(0,30)},409);
   if(!allocations.length)return json({ok:false,error:"No active learning areas match the school's registered classes and curriculum stages. Check the Learning Areas setup."},409);
 
   const rawOptionBlocks=Array.isArray(b.parallel_subject_groups)?b.parallel_subject_groups:[];
