@@ -122,33 +122,70 @@ export async function onRequestPost({request,env}){
    for(let n=0;n<doubles;n++)tasks.push({allocation,key,weekly,sessionIndex:n,length:2});
    for(let n=0;n<weekly-doubles*2;n++)tasks.push({allocation,key,weekly,sessionIndex:doubles+n,length:1});
   }
-  // Place every double lesson before single lessons so early subjects cannot consume
-  // the only adjacent periods needed by later curriculum areas.
-  tasks.sort((a,b)=>b.length-a.length||b.weekly-a.weekly||String(a.allocation.grade_name).localeCompare(String(b.allocation.grade_name))||String(a.allocation.area_name).localeCompare(String(b.allocation.area_name)));
+  // Use a bounded backtracking scheduler instead of a one-pass greedy placement.
+  // This can move earlier lessons when a later double lesson needs their time slot.
+  const taskGroups=new Map();
   for(const task of tasks){
-   const {allocation,key,weekly,sessionIndex,length}=task,dailySlots=slotCache.get(scheduleProfileFor(allocation)),dailyLoad=dailyLoads.get(key);
-   let found=null;
-   for(const slot of [...dailySlots].sort((a,b)=>(dailyLoad.get(a.weekday)||0)-(dailyLoad.get(b.weekday)||0)||a.period-b.period)){
-    let candidate=[slot];
-    if(length===2){
-     const next=dailySlots.find(x=>x.weekday===slot.weekday&&x.period===slot.period+1&&x.start===slot.end);
-     if(!next)continue;
-     candidate=[slot,next];
-    }
-    if(candidate.every(x=>canUse(allocation,x))){found=candidate;break}
-   }
-   if(!found){
-    unplaced.push({grade:allocation.grade_name,stream:allocation.stream_name||"All streams",learningArea:allocation.area_name,session:sessionIndex+1,lessonPeriods:length,requiredWeeklyLessons:weekly});
-    continue;
-   }
-   for(const slot of found){
-    const item={...allocation,...slot};
-    planned.push(item);
-    occupied.push({...item,weekday:item.weekday,start:item.start,end:item.end});
-   }
-   dailyLoad.set(found[0].weekday,(dailyLoad.get(found[0].weekday)||0)+length);
+   const groupKey=task.allocation.grade_level_id+":"+(task.allocation.stream_id||"");
+   if(!taskGroups.has(groupKey))taskGroups.set(groupKey,[]);
+   taskGroups.get(groupKey).push(task);
   }
-  if(unplaced.length)return json({ok:false,generated:0,required:allocations.reduce((sum,x)=>sum+Math.max(1,Math.min(14,Math.floor(Number(x.weekly_lessons)||3))),0),unplaced:unplaced.length,details:unplaced.slice(0,30),error:"The timetable could not fit every curriculum lesson without a class or teacher collision. No timetable entries were saved. Increase available days/periods or review the curriculum lesson requirements and teacher allocations."},409);
+  for(const groupTasks of taskGroups.values()){
+   const groupPlanned=[];
+   let searchNodes=0;
+   const searchLimit=180000;
+   const candidateSlots=task=>{
+    const {allocation,length}=task,dailySlots=slotCache.get(scheduleProfileFor(allocation)),dailyLoad=dailyLoads.get(task.key);
+    const candidates=[];
+    for(const slot of dailySlots){
+     let candidate=[slot];
+     if(length===2){
+      const next=dailySlots.find(x=>x.weekday===slot.weekday&&x.period===slot.period+1&&x.start===slot.end);
+      if(!next)continue;
+      candidate=[slot,next];
+     }
+     if(candidate.every(x=>canUse(allocation,x)))candidates.push(candidate);
+    }
+    return candidates.sort((a,b)=>(dailyLoad.get(a[0].weekday)||0)-(dailyLoad.get(b[0].weekday)||0)||a[0].period-b[0].period);
+   };
+   const placeAll=remaining=>{
+    if(!remaining.length)return true;
+    if(++searchNodes>searchLimit)return false;
+    let selectedIndex=-1,selectedOptions=null;
+    for(let i=0;i<remaining.length;i++){
+     const options=candidateSlots(remaining[i]);
+     if(!options.length)return false;
+     if(!selectedOptions||options.length<selectedOptions.length||(options.length===selectedOptions.length&&remaining[i].length>remaining[selectedIndex].length)){
+      selectedIndex=i;selectedOptions=options;
+      if(options.length===1)break;
+     }
+    }
+    const task=remaining[selectedIndex],nextRemaining=remaining.slice(0,selectedIndex).concat(remaining.slice(selectedIndex+1));
+    const dailyLoad=dailyLoads.get(task.key);
+    for(const slots of selectedOptions){
+     const added=[];
+     for(const slot of slots){
+      const item={...task.allocation,...slot};
+      occupied.push({...item,weekday:item.weekday,start:item.start,end:item.end});
+      groupPlanned.push(item);added.push(item);
+     }
+     const day=slots[0].weekday,previousLoad=dailyLoad.get(day)||0;
+     dailyLoad.set(day,previousLoad+task.length);
+     if(placeAll(nextRemaining))return true;
+     dailyLoad.set(day,previousLoad);
+     groupPlanned.splice(groupPlanned.length-added.length,added.length);
+     occupied.splice(occupied.length-added.length,added.length);
+     if(searchNodes>searchLimit)break;
+    }
+    return false;
+   };
+   if(placeAll(groupTasks))planned.push(...groupPlanned);
+   else{
+    const unresolved=groupTasks.filter(task=>!groupPlanned.some(item=>item.learning_area_id===task.allocation.learning_area_id&&item.grade_level_id===task.allocation.grade_level_id&&item.stream_id===task.allocation.stream_id&&item.period));
+    for(const task of unresolved)unplaced.push({grade:task.allocation.grade_name,stream:task.allocation.stream_name||"All streams",learningArea:task.allocation.area_name,session:task.sessionIndex+1,lessonPeriods:task.length,requiredWeeklyLessons:task.weekly});
+   }
+  }
+  if(unplaced.length)return json({ok:false,generated:0,required:allocations.reduce((sum,x)=>sum+Math.max(1,Math.min(14,Math.floor(Number(x.weekly_lessons)||3))),0),unplaced:unplaced.length,details:unplaced.slice(0,30),error:"The timetable could not fit every curriculum lesson into the available class periods. No timetable entries were saved. Review the stage schedules, weekly lesson counts and double-lesson requirements, or add teaching days/periods."},409);
   const runId=id(),config={generation_scope:generationScope,target_grade_level_id:targetGradeId||null,combined_class_timetable:combinedClassTimetable,parallel_subject_groups:parallelGroups,weekly_requirements:"from_learning_areas",stage_schedules:stageSchedules};
   const snapshot=planned.map(x=>({grade_level_id:x.grade_level_id,grade_name:x.grade_name,stream_id:x.stream_id||null,stream_name:x.stream_name||"All streams",schedule_profile:scheduleProfileFor(x),period:x.period,learning_area_id:x.learning_area_id,learning_area:x.area_name,staff_id:x.staff_id,teacher:x.teacher_name||x.user_id||x.staff_id||"Unassigned",teacher_code:x.staff_number||(x.staff_id?("T"+String([...new Set(allocations.map(z=>z.staff_id).filter(Boolean))].indexOf(x.staff_id)+1).padStart(2,"0")):""),weekday:x.weekday,start_time:x.start_time,end_time:x.end_time,room:x.room||""}));
   const statements=[];
