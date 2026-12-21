@@ -131,6 +131,21 @@ assert.ok(reportPortal.includes("learnerRows=rows.map"),"Generated report cards 
 assert.ok(reportPortal.includes("loadReportCards([])"),"School Analytics must list saved report cards after reload.");
 assert.ok(reportPortal.includes('value="__ALL__"')||reportPortal.includes('allOption.value="__ALL__"'),"Assessment creation must offer all learning areas.");
 assert.ok(reportPortal.includes("refreshAssessmentIdentity"),"Assessment number and examination session must be generated automatically.");
+assert.ok(reportPortal.includes('id="downloadMarksTemplate"')&&reportPortal.includes('id="uploadMarksCsv"'),"Marks workspace must provide a downloadable CSV template and bulk upload.");
+assert.ok(reportPortal.includes('id="markingGradeFilter"')&&reportPortal.includes('id="markingStreamFilter"')&&reportPortal.includes('id="markingAreaFilter"'),"Marks entry must be filterable by class, stream and learning area.");
+assert.ok(reportPortal.includes("learnerLearningAreaRows.find"),"Marking register must exclude learners not enrolled in the selected learning area.");
+assert.ok(reportPortal.includes("data-edit-result")&&reportPortal.includes("data-save-result"),"Saved marks must be editable and saved individually.");
+assert.ok(reportPortal.includes("Y = Yet to be assessed; X = Absent"),"Y and X mark indicators must be explained to users.");
+assert.ok(reportPortal.includes("/api/assessment-marks/bulk"),"CSV mark uploads must use the validated bulk marks endpoint.");
+const marksBulkApi=fs.readFileSync("functions/api/assessment-marks-bulk.js","utf8");
+assert.ok(marksBulkApi.includes("ta.stream_id=?")&&marksBulkApi.includes("assessment.learning_area_id"),"Teacher bulk uploads must be restricted to exact allocated stream and learning area.");
+assert.ok(marksBulkApi.includes("learner_learning_areas"),"Bulk uploads must verify learner subject enrolment.");
+assert.ok(marksBulkApi.includes("await env.DB.batch(statements)"),"Bulk marks must be committed as one database batch.");
+const marksDataApi=fs.readFileSync("functions/api/data.js","utf8");
+assert.ok(marksDataApi.includes("Teacher marks can only be entered for a stream-specific assessment"),"Teachers must not enter marks for an unscoped all-stream assessment.");
+assert.ok(marksDataApi.includes("Do not enter marks for a subject the learner does not take"),"Individual marks must validate learner subject enrolment.");
+assert.ok(fs.readFileSync("worker.js","utf8").includes("assessmentMarksBulkPost"),"Worker must route bulk assessment marks.");
+
 assert.ok(reportPortal.includes('name="assessment_category"'),"Assessment creation must require a formal or internal assessment group.");
 assert.ok(reportPortal.includes('data-assessment-category="formal"')&&reportPortal.includes('data-assessment-category="internal"'),"Formal and internal assessment types must be separated into their own groups.");
 assert.ok(reportPortal.includes('groupId=(scope==="school"?"WS-":"CL-")+generatedNumber'),"Class assessments must be grouped separately from whole-school examinations.");
