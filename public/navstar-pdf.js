@@ -70,28 +70,33 @@ async function downloadTimetable(options){
  const cellHtml=(day,p)=>{
   const entries=entriesAt(day,p.number),previous=entriesAt(day,Number(p.number)-1),next=entriesAt(day,Number(p.number)+1);
   const prevColumn=periodColumnIndex(Number(p.number)-1),thisColumn=periodColumnIndex(p.number),nextColumn=periodColumnIndex(Number(p.number)+1);
-  const previousCanMerge=prevColumn>=0&&thisColumn===prevColumn+1;
-  if(entries.length&&previousCanMerge&&sessionParts(previous,entries,1,2))return "";
-  const isDouble=!!(entries.length&&nextColumn===thisColumn+1&&sessionParts(entries,next,1,2));
+  const previousCanMerge=prevColumn>=0&&sessionParts(previous,entries,1,2);
+  if(entries.length&&previousCanMerge)return "";
+  const isDouble=!!(entries.length&&Number(next[0]?.period)===Number(p.number)+1&&sessionParts(entries,next,1,2));
+  const doubleColspan=isDouble?Math.max(2,nextColumn-thisColumn+1):1;
   const lessonCards=entries.map(entry=>{
    const areaCode=String(entry.learning_area_code||entry.catalogue_code||entry.code||String(entry.learning_area||"").trim().split(/\\s+/).map(w=>w[0]).join("").slice(0,5)).toUpperCase();
    const teacher=String(entry.teacher_code||entry.teacher||"Unassigned");
    if(o.teacherTimetable){const subjectCode=String(entry.learning_area_code||entry.catalogue_code||entry.code||areaCode||"—").toUpperCase(),className=String(entry.teacher_class_label||entry.class_label||entry.grade_name||"Class");return '<div class="parallel-lesson teacher-lesson"><div class="subject">'+esc(subjectCode)+'</div><div class="teacher">'+esc(className)+'</div></div>';}
    return '<div class="parallel-lesson"><div class="subject">'+(areaCode?esc(areaCode):'&nbsp;')+'</div><div class="teacher">'+esc(teacher)+'</div></div>';
   }).join("");
-  return '<td class="lesson'+(entries.length>1?' parallel-cell':'')+(isDouble?' double-lesson-cell':'')+'"'+(isDouble?' colspan="2" data-double-session="true"':'')+'>'+(lessonCards||'<div class="subject">&nbsp;</div>')+'</td>';
+  return '<td class="lesson'+(entries.length>1?' parallel-cell':'')+(isDouble?' double-lesson-cell':'')+'"'+(isDouble?' colspan="'+doubleColspan+'" data-double-session="true"':'')+'>'+(lessonCards||'<div class="subject">&nbsp;</div>')+'</td>';
  };
  const headers='<th class="day-head">DAY</th>'+cols.map(c=>c.type==="period"?'<th class="period-head"><b>PERIOD '+esc(c.period.number)+'</b><span>'+esc(c.period.start)+' – '+esc(c.period.end)+'</span></th>':'<th class="break-head"><b>'+esc(c.item.label||"BREAK")+'</b><span>'+esc(c.item.start||"")+' – '+esc(c.item.end||"")+'</span></th>').join("");
  const rows=days.map((day,dayIndex)=>{
   let cells='<th class="day-name">'+esc(dayLabel(day).trim().slice(0,3).toUpperCase())+'</th>';
-  cols.forEach((c,colIndex)=>{
-   if(c.type==="period")cells+=cellHtml(day.value,c.period);
-   else if(dayIndex===0){
+  for(let colIndex=0;colIndex<cols.length;colIndex++){
+   const c=cols[colIndex];
+   if(c.type==="period"){
+    const cell=cellHtml(day.value,c.period);cells+=cell;
+    const match=cell.match(/colspan="(\d+)"/);
+    if(match)colIndex+=Number(match[1])-1;
+   }else{
     const label=String(c.item.label||"BREAK").trim().toUpperCase();
     const stacked=Array.from(label.replace(/\s+/g,"")).map(ch=>'<span>'+esc(ch)+'</span>').join("");
-    cells+='<td class="break-cell" rowspan="'+days.length+'" aria-label="'+esc(label)+'"><div class="break-letters">'+stacked+'</div></td>';
+    cells+='<td class="break-cell" aria-label="'+esc(label)+'"><div class="break-letters">'+stacked+'</div></td>';
    }
-  });
+  }
   return '<tr>'+cells+'</tr>';
  }).join("");
  const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(title)+'</title><style>'+
