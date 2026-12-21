@@ -967,6 +967,29 @@ export async function onRequestPost({request,env}){
     return json({ok:false,error:/UNIQUE constraint/i.test(msg)?"A record with these details already exists.":/FOREIGN KEY constraint/i.test(msg)?"A linked record is missing or belongs to another school.":"The record could not be saved. Check required fields and try again."},/UNIQUE constraint/i.test(msg)?409:400);
   }
 }
+async function linkedRecordCounts(db,targetTable,recordId,schoolId,excludeTables=[]){
+  const catalog=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all();
+  const hits=[],excluded=new Set([targetTable,...excludeTables]);
+  for(const item of catalog.results||[]){
+    const table=String(item.name||"");if(!table||excluded.has(table))continue;
+    const quotedTable='"'+table.replace(/"/g,'""')+'"';
+    let info=[],foreignKeys=[];
+    try{info=(await db.prepare("PRAGMA table_info("+quotedTable+")").all()).results||[];foreignKeys=(await db.prepare("PRAGMA foreign_key_list("+quotedTable+")").all()).results||[]}catch{continue}
+    const columns=new Set(info.map(x=>String(x.name)));
+    const candidates=new Set(foreignKeys.filter(x=>String(x.table)===targetTable).map(x=>String(x.from)));
+    const conventional=targetTable==="streams"?"stream_id":"grade_level_id";
+    if(columns.has(conventional))candidates.add(conventional);
+    for(const column of candidates){
+      if(!columns.has(column))continue;
+      const hasSchool=columns.has("school_id"),quotedColumn='"'+column.replace(/"/g,'""')+'"';
+      const sql="SELECT COUNT(*) AS total FROM "+quotedTable+" WHERE "+quotedColumn+"=?"+(hasSchool?" AND school_id=?":"");
+      const result=await db.prepare(sql).bind(...(hasSchool?[recordId,schoolId]:[recordId])).first();
+      const count=Number(result?.total||0);if(count>0)hits.push({table,column,count});
+    }
+  }
+  return hits;
+}
+const linkedSummary=hits=>hits.slice(0,8).map(x=>x.table.replace(/_/g," ")+" ("+x.count+")").join(", ");
 export async function onRequestDelete({request,env}){
   const a=await auth(request,env);if(a.error)return a.error;
   const parts=new URL(request.url).pathname.split("/"),name=parts[parts.length-2],recordId=decodeURIComponent(parts[parts.length-1]||""),cfg=resources[name];
@@ -1011,24 +1034,33 @@ export async function onRequestDelete({request,env}){
       return json({ok:true,message:"School learning area deleted. The central Navstar catalogue was not changed."});
     }
     if(name==="grades"){
-      const grade=await env.DB.prepare("SELECT id,stage_name,stage_code,curriculum FROM grade_levels WHERE id=? AND school_id=?").bind(recordId,schoolId).first();
+      const grade=await env.DB.prepare("SELECT id,stage_name FROM grade_levels WHERE id=? AND school_id=?").bind(recordId,schoolId).first();
       if(!grade)return json({ok:false,error:"Class not found in this school."},404);
-      const activeEnrollments=Number((await env.DB.prepare("SELECT COUNT(*) AS total FROM learner_enrollments WHERE school_id=? AND grade_level_id=? AND status='active'").bind(schoolId,recordId).first())?.total||0);
-      const activeStreams=Number((await env.DB.prepare("SELECT COUNT(*) AS total FROM streams WHERE school_id=? AND grade_level_id=? AND status='active'").bind(schoolId,recordId).first())?.total||0);
-      await env.DB.batch([
-        env.DB.prepare("UPDATE grade_levels SET is_active=0,is_archived=1 WHERE id=? AND school_id=?").bind(recordId,schoolId),
-        env.DB.prepare("UPDATE streams SET status='archived' WHERE school_id=? AND grade_level_id=? AND status='active'").bind(schoolId,recordId)
-      ]);
-      await audit(env.DB,a.user,schoolId,"record.archived","grades",recordId);
-      return json({ok:true,archived:true,message:"Class "+grade.stage_name+" was removed from active school setup. "+activeEnrollments+" active enrolment(s) and all marks, attendance, assessments and history were preserved. "+activeStreams+" stream(s) were archived with it. No learner or academic record was deleted."});
+      const linked=await linkedRecordCounts(env.DB,"grade_levels",recordId,schoolId,["streams"]);
+      if(linked.length)return json({ok:false,error:"Class cannot be permanently deleted yet. Transfer or clear its linked records first: "+linkedSummary(linked)+". No records have been deleted."},409);
+      const streams=await env.DB.prepare("SELECT id,name FROM streams WHERE school_id=? AND grade_level_id=?").bind(schoolId,recordId).all();
+      for(const stream of streams.results||[]){
+        const refs=await linkedRecordCounts(env.DB,"streams",stream.id,schoolId);
+        if(refs.length)return json({ok:false,error:"Class cannot be permanently deleted because stream "+stream.name+" still has linked records: "+linkedSummary(refs)+". Transfer or clear those records first. No records have been deleted."},409);
+      }
+      const statements=(streams.results||[]).map(stream=>env.DB.prepare("DELETE FROM streams WHERE id=? AND school_id=?").bind(stream.id,schoolId));
+      statements.push(env.DB.prepare("DELETE FROM grade_levels WHERE id=? AND school_id=?").bind(recordId,schoolId));
+      await env.DB.batch(statements);
+      const remains=await env.DB.prepare("SELECT id FROM grade_levels WHERE id=? AND school_id=?").bind(recordId,schoolId).first();
+      if(remains)throw new Error("Class still exists after permanent deletion.");
+      await audit(env.DB,a.user,schoolId,"class.permanently_deleted","grades",recordId);
+      return json({ok:true,deleted:true,message:"Class "+grade.stage_name+" and its empty streams were permanently deleted. No linked learner or academic records were removed."});
     }
     if(name==="streams"){
-      const stream=await env.DB.prepare("SELECT id,name,grade_level_id FROM streams WHERE id=? AND school_id=?").bind(recordId,schoolId).first();
+      const stream=await env.DB.prepare("SELECT id,name FROM streams WHERE id=? AND school_id=?").bind(recordId,schoolId).first();
       if(!stream)return json({ok:false,error:"Stream not found in this school."},404);
-      const linked=Number((await env.DB.prepare("SELECT COUNT(*) AS total FROM learner_enrollments WHERE school_id=? AND stream_id=? AND status='active'").bind(schoolId,recordId).first())?.total||0);
-      await env.DB.prepare("UPDATE streams SET status='archived' WHERE id=? AND school_id=?").bind(recordId,schoolId).run();
-      await audit(env.DB,a.user,schoolId,"record.archived","streams",recordId);
-      return json({ok:true,archived:true,message:"Stream "+stream.name+" was removed from active choices. "+linked+" active learner enrolment(s) and all historical marks, attendance and other linked records were preserved. Transfer learners to another stream if they should move; no records were deleted."});
+      const linked=await linkedRecordCounts(env.DB,"streams",recordId,schoolId);
+      if(linked.length)return json({ok:false,error:"Stream cannot be permanently deleted yet. Transfer or clear its linked records first: "+linkedSummary(linked)+". No records have been deleted."},409);
+      await env.DB.prepare("DELETE FROM streams WHERE id=? AND school_id=?").bind(recordId,schoolId).run();
+      const remains=await env.DB.prepare("SELECT id FROM streams WHERE id=? AND school_id=?").bind(recordId,schoolId).first();
+      if(remains)throw new Error("Stream still exists after permanent deletion.");
+      await audit(env.DB,a.user,schoolId,"stream.permanently_deleted","streams",recordId);
+      return json({ok:true,deleted:true,message:"Stream "+stream.name+" was permanently deleted. No linked records were removed."});
     }
     if(name==="grading-schemes"){
       const scheme=await env.DB.prepare("SELECT id,name FROM grading_schemes WHERE id=? AND school_id=?").bind(recordId,schoolId).first();
