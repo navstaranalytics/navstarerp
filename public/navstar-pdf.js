@@ -47,7 +47,7 @@ async function downloadTimetable(options){
  const o=options||{},days=o.days||[],periods=o.periods||[],breaks=o.breaks||[],items=o.items||[];
  const popup=window.open("","_blank");
  if(!popup)throw new Error("Your browser blocked the timetable preview. Allow pop-ups for Navstar and try again.");
- const title=String(o.title||"Weekly Timetable"),school=String(o.schoolName||""),heading=String(o.heading||(o.teacherName?"INDIVIDUAL TEACHER TIMETABLE":"WEEKLY CLASS TIMETABLE"));
+ const title=String(o.title||"Weekly Timetable"),school=String(o.schoolName||""),teacherName=String(o.teacherName||o.staffName||"").trim(),heading=String(o.heading||(teacherName?"TEACHER "+teacherName.toLocaleUpperCase():"WEEKLY CLASS TIMETABLE")).toLocaleUpperCase();
  const classLabel=String(o.classLabel||o.classStream||o.className||title);
  const dayLabel=d=>String(d.label||d.name||"");
  const cols=[];
