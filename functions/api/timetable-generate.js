@@ -17,13 +17,12 @@ export async function onRequestPost({request,env}){
  let b;try{b=await request.json()}catch{return json({ok:false,error:"Invalid timetable generation settings."},400)}
  const schoolId=actor.is_super_admin?String(b.schoolId||""):actor.school_id;
  const yearId=String(b.academic_year_id||""),termId=String(b.term_id||"")||null;
- const startTime=String(b.start_time||"08:00"),days=(Array.isArray(b.days)?b.days:[1,2,3,4,5]).map(Number).filter(x=>x>=1&&x<=7);
- const periods=Math.max(2,Math.min(12,Math.floor(Number(b.periods_per_day)||8)));
+ const startTime=String(b.start_time||"08:00"),endTime=String(b.end_time||"15:30"),days=(Array.isArray(b.days)?b.days:[1,2,3,4,5]).map(Number).filter(x=>x>=1&&x<=7);
  const duration=Math.max(25,Math.min(120,Math.floor(Number(b.period_minutes)||40)));
  const rawBreaks=Array.isArray(b.breaks)?b.breaks:(Number(b.break_after)>0?[{after_period:Number(b.break_after),duration_minutes:Number(b.break_minutes)||0,label:"Break"}]:[]);
  const breaks=rawBreaks.map(x=>({after_period:Math.floor(Number(x.after_period)),duration_minutes:Math.floor(Number(x.duration_minutes)),label:String(x.label||"Break").trim().slice(0,40)})).filter(x=>x.duration_minutes>0);
  const blockLessons=b.block_lessons===true||b.block_lessons===1||b.block_lessons==="1";
- if(breaks.length>3||breaks.some(x=>!Number.isInteger(x.after_period)||x.after_period<1||x.after_period>=periods||!Number.isInteger(x.duration_minutes)||x.duration_minutes<1||x.duration_minutes>90)||new Set(breaks.map(x=>x.after_period)).size!==breaks.length)return json({ok:false,error:"Configure up to three breaks. Each must have a unique period number between 1 and the last teaching period, and a duration from 1 to 90 minutes."},400);
+ if(breaks.length>3||breaks.some(x=>!Number.isInteger(x.after_period)||x.after_period<1||!Number.isInteger(x.duration_minutes)||x.duration_minutes<1||x.duration_minutes>90)||new Set(breaks.map(x=>x.after_period)).size!==breaks.length)return json({ok:false,error:"Configure up to three breaks, each after a valid lesson period and lasting 1 to 90 minutes."},400);
  breaks.sort((a,b)=>a.after_period-b.after_period);
  
  if(!schoolId||!yearId||!days.length||new Set(days).size!==days.length||!/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime))return json({ok:false,error:"Select an academic year, at least one valid school day and a valid start time."},400);
@@ -46,8 +45,19 @@ export async function onRequestPost({request,env}){
   }
   const existingRows=await env.DB.prepare("SELECT grade_level_id,stream_id,staff_id,weekday,start_time,end_time,room FROM timetable_entries WHERE school_id=? AND academic_year_id=? AND (term_id IS ? OR term_id IS NULL)").bind(schoolId,yearId,termId).all();
   const occupied=(existingRows.results||[]).map(x=>({...x,start:timeToMinutes(x.start_time),end:timeToMinutes(x.end_time)}));
-  const slots=[];
-  for(const day of days)for(let p=0;p<periods;p++){const after=breaks.filter(x=>x.after_period<=p).reduce((sum,x)=>sum+x.duration_minutes,0);const mins=timeToMinutes(startTime)+p*duration+after;if(mins+duration>1439)return json({ok:false,error:"The selected school day extends beyond midnight. Reduce periods, breaks or adjust the start time."},400);slots.push({weekday:day,start_time:toTime(mins),end_time:toTime(mins+duration),start:mins,end:mins+duration,period:p+1})}
+  const closing=timeToMinutes(endTime),breakAfter=new Map(breaks.map(x=>[x.after_period,x.duration_minutes])),slots=[];
+  let cursor=timeToMinutes(startTime),period=0;
+  while(period<20&&cursor+duration<=closing){
+   period++;
+   const lessonStart=cursor,lessonEnd=cursor+duration;
+   slots.push({weekday:0,period,start_time:toTime(lessonStart),end_time:toTime(lessonEnd),start:lessonStart,end:lessonEnd});
+   cursor=lessonEnd+(breakAfter.get(period)||0);
+  }
+  const periods=period;
+  if(periods<2)return json({ok:false,error:"The selected school day does not provide enough time for at least two lessons. Adjust the school start/end time or lesson duration."},400);
+  if(breaks.some(x=>x.after_period>=periods))return json({ok:false,error:"A break is scheduled after the final available lesson. Move it earlier in the school day."},400);
+  for(const day of days)for(const slot of slots)slot.weekday===0?null:null;
+  const dailySlots=days.flatMap(day=>slots.map(slot=>({...slot,weekday:day})));
   const planned=[],unplaced=[];
   const canUse=(allocation,slot)=>{
    return !occupied.some(x=>{
@@ -69,11 +79,11 @@ export async function onRequestPost({request,env}){
    for(let sessionIndex=0;sessionIndex<sessions.length;sessionIndex++){
     const length=sessions[sessionIndex];
     let found=null;
-    for(const slot of slots){
+    for(const slot of dailySlots){
      if(usedDays.has(slot.weekday))continue;
      let candidate=[slot];
      if(length===2){
-      const next=slots.find(x=>x.weekday===slot.weekday&&x.period===slot.period+1&&x.start===slot.end);
+      const next=dailySlots.find(x=>x.weekday===slot.weekday&&x.period===slot.period+1&&x.start===slot.end);
       if(!next)continue;
       candidate=[slot,next];
      }
@@ -92,11 +102,11 @@ export async function onRequestPost({request,env}){
    }
   }
   if(unplaced.length)return json({ok:false,generated:0,required:allocations.reduce((sum,x)=>sum+Math.max(1,Math.min(14,Math.floor(Number(x.weekly_lessons)||3))),0),unplaced:unplaced.length,details:unplaced.slice(0,30),error:"The timetable could not fit every curriculum lesson without a class or teacher collision. No timetable entries were saved. Increase available days/periods or review the curriculum lesson requirements and teacher allocations."},409);
-  const runId=id(),config={days,periods_per_day:periods,period_minutes:duration,start_time:startTime,breaks,block_lessons:blockLessons,combined_class_timetable:combinedClassTimetable,weekly_requirements:"from_learning_areas"};
+  const runId=id(),config={days,periods_per_day:periods,period_minutes:duration,start_time:startTime,end_time:endTime,breaks,block_lessons:blockLessons,combined_class_timetable:combinedClassTimetable,weekly_requirements:"from_learning_areas"};
   const snapshot=planned.map(x=>({grade_level_id:x.grade_level_id,grade_name:x.grade_name,stream_id:x.stream_id||null,stream_name:x.stream_name||"All streams",learning_area_id:x.learning_area_id,learning_area:x.area_name,staff_id:x.staff_id,teacher:x.teacher_name||x.user_id||x.staff_id,weekday:x.weekday,start_time:x.start_time,end_time:x.end_time,room:x.room||""}));
   const statements=[env.DB.prepare("INSERT INTO timetable_generation_runs(id,school_id,academic_year_id,term_id,config_json,created_by,entries_json) VALUES(?,?,?,?,?,?,?)").bind(runId,schoolId,yearId,termId,JSON.stringify(config),actor.id,JSON.stringify(snapshot))];
   for(const x of planned)statements.push(env.DB.prepare("INSERT INTO timetable_entries(id,school_id,academic_year_id,term_id,grade_level_id,stream_id,learning_area_id,staff_id,weekday,start_time,end_time,room,generated_run_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL,?)").bind(id(),schoolId,yearId,termId,x.grade_level_id,x.stream_id,x.learning_area_id,x.staff_id,x.weekday,x.start_time,x.end_time,runId));
   await env.DB.batch(statements);
-  return json({ok:true,runId,generated:planned.length,classes:new Set(planned.map(x=>x.grade_level_id+":"+(x.stream_id||""))).size,streams:new Set(planned.map(x=>x.stream_id).filter(Boolean)).size,teachers:new Set(planned.map(x=>x.staff_id)).size,message:planned.length+" lesson periods generated from curriculum requirements. Double lessons are consecutive; class and teacher collision checks passed."},201);
+  return json({ok:true,runId,generated:planned.length,periodsPerDay:periods,schoolDayEnds:endTime,classes:new Set(planned.map(x=>x.grade_level_id+":"+(x.stream_id||""))).size,streams:new Set(planned.map(x=>x.stream_id).filter(Boolean)).size,teachers:new Set(planned.map(x=>x.staff_id)).size,message:planned.length+" lesson periods generated from curriculum requirements. Double lessons are consecutive; class and teacher collision checks passed."},201);
  }catch(e){console.error("Automatic timetable generation",e);return json({ok:false,error:"Automatic timetable generation failed. No success was confirmed."},500)}
 }
