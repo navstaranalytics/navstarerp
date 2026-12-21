@@ -48,7 +48,8 @@ export async function onRequestPost({request,env}){
   const streamRows=await env.DB.prepare("SELECT id,grade_level_id,name FROM streams WHERE school_id=? AND status='active' AND grade_level_id IN ("+gradeIds.map(()=>"?").join(",")+") ORDER BY grade_level_id,name").bind(schoolId,...gradeIds).all();
   const streamsByGrade=new Map();for(const st of streamRows.results||[]){if(!streamsByGrade.has(st.grade_level_id))streamsByGrade.set(st.grade_level_id,[]);streamsByGrade.get(st.grade_level_id).push(st)}
   const teacherRows=await env.DB.prepare("SELECT ta.staff_id,ta.grade_level_id,ta.stream_id,ta.learning_area_id,ta.pathway,sp.user_id,sp.staff_number,u.full_name AS teacher_name,sp.employment_status FROM teacher_allocations ta JOIN staff_profiles sp ON sp.id=ta.staff_id AND sp.school_id=ta.school_id LEFT JOIN users u ON u.id=sp.user_id WHERE ta.school_id=? AND ta.academic_year_id=? AND (ta.term_id IS NULL OR ta.term_id IS ?) AND sp.employment_status='active'").bind(schoolId,yearId,termId).all();
-  const teacherAssignments=teacherRows.results||[],allocations=[];
+  const teacherAssignments=teacherRows.results||[];
+  let allocations=[];
   for(const grade of grades){
    const matchingAreas=allAreas.filter(area=>String(area.curriculum||"").trim().toLowerCase()===String(grade.curriculum||"").trim().toLowerCase()&&String(area.stage_code||"").trim().toLowerCase()===String(grade.stage_code||"").trim().toLowerCase());
    const classStreams=combinedClassTimetable?[]:(streamsByGrade.get(grade.id)||[]),targets=classStreams.length?classStreams:[null];
