@@ -106,26 +106,25 @@ async function downloadTimetable(options){
  '@page{size:A4 landscape;margin:7mm}*{box-sizing:border-box}body{margin:0;background:#fff;color:#172b45;font-family:Arial,Helvetica,sans-serif}.toolbar{position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;padding:12px 18px;background:#173b6d;color:#fff;z-index:5}.toolbar button{border:0;border-radius:6px;background:#fff;color:#173b6d;padding:10px 16px;font-weight:700;cursor:pointer}.page{width:100%;max-width:none;margin:12px auto;background:#fff;padding:14px;box-shadow:none}.heading{text-align:center;border-bottom:2px solid #173b6d;padding:0 0 9px;margin-bottom:12px}.heading .school{font-size:20px;font-weight:800;letter-spacing:.3px;color:#173b6d;text-transform:uppercase}.heading .class-stream{font-size:14px;font-weight:700;color:#263d5b;margin-top:5px}.heading .title{font-size:16px;font-weight:800;letter-spacing:.8px;margin-top:6px;color:#173b6d}.period-head,.day-head,.day-name,.break-head{background:#fff!important;color:#173b6d!important;font-weight:800}.day-head,.day-name{width:11%}.day-name{font-size:13px;letter-spacing:.5px}.period-head b{display:block;font-size:17px;line-height:1;text-align:center}.break-head b{display:block;font-size:14px;line-height:1.15;font-weight:900}.period-head span,.break-head span{display:block;font-size:10px;font-weight:600;margin-top:4px}.timetable{width:100%;border-collapse:collapse;table-layout:fixed;background:#fff}.timetable th,.timetable td{border:1px solid #aeb8c5;text-align:center;vertical-align:middle;padding:6px 4px;background:#fff}.break-cell{width:5%;background:#fff!important;padding:0!important;vertical-align:stretch!important;height:100%}.break-letters{height:100%;min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;padding:12px 0;gap:5px}.break-letters span{display:block;font-size:clamp(19px,2vw,27px);line-height:1.3;font-weight:900;color:#173b6d;letter-spacing:1px}.lesson{height:96px;background:#fff!important;padding:6px!important}.lesson[data-double-session="true"]{background:#fff!important}.parallel-lesson{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:4px 2px;background:#fff!important}.parallel-lesson+.parallel-lesson{border-top:1px solid #c5ccd5}.subject{display:block;max-width:100%;font-size:clamp(14px,1.45vw,20px);font-weight:900;line-height:1.15;letter-spacing:.35px;white-space:normal;overflow-wrap:anywhere;padding:2px 3px;border-radius:0;background:transparent!important;color:#173b6d}.teacher{font-size:clamp(9px,.9vw,12px);line-height:1.15;color:#39485a;margin-top:2px;overflow-wrap:anywhere;background:transparent!important}.parallel-cell .parallel-lesson{flex:1 1 50%;min-height:0}.parallel-cell .subject{font-size:clamp(12px,1.25vw,17px)}.footer{display:flex;justify-content:space-between;border-top:1px solid #d7e0eb;margin-top:10px;padding-top:7px;color:#64748b;font-size:8px}@media print{body{background:#fff}.toolbar{display:none}.page{max-width:none;margin:0;padding:0;box-shadow:none}.lesson{height:96px;break-inside:avoid}.timetable{break-inside:avoid}.heading{break-after:avoid}.break-letters{min-height:100%}}'+
  '</style></head><body><div class="toolbar"><span>Timetable preview · print-ready PDF</span><button onclick="window.print()">Print / Save as PDF</button></div><main class="page"><header class="heading"><div class="school">'+esc(school||"Institution Name")+'</div><div class="class-stream">'+esc(classLabel)+'</div><div class="title">'+esc(heading)+'</div></header>'+(days.length&&periods.length?'<table class="timetable"><thead><tr>'+headers+'</tr></thead><tbody>'+rows+'</tbody></table>':'<div class="empty-note">No timetable periods were supplied for this class.</div>')+'<footer class="footer"><span>'+esc(o.footerNote||"Navstar Systems")+'</span><span>Generated '+esc(new Date().toLocaleString())+'</span></footer></main></body></html>';
  try{
-  await loadPdfLibrary("https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js",()=>typeof window.html2pdf==="function");
-  if(typeof window.html2pdf!=="function")throw new Error("PDF download is unavailable. Please check your internet connection and try again.");
+  // Use the browser's native HTML print pipeline. This preserves selectable,
+  // searchable text and vector borders instead of rasterising the timetable
+  // into a screenshot. The exact same HTML/CSS is shown in preview and printed.
   const parsed=new DOMParser().parseFromString(html,"text/html"),page=parsed.querySelector("main.page");
   if(!page)throw new Error("The timetable page could not be prepared.");
-  const holder=document.createElement("div");
-  holder.style.cssText="position:fixed;left:-12000px;top:0;width:283mm;background:#fff;z-index:-1";
-  const style=document.createElement("style");style.textContent=parsed.querySelector("style")?.textContent||"";
-  holder.appendChild(style);holder.appendChild(page);document.body.appendChild(holder);
-  const slug=(teacherName?"Teacher "+teacherName:classLabel+" timetable").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"navstar-timetable";
-  try{
-   await window.html2pdf().set({
-    margin:[7,7,7,7],
-    filename:slug+".pdf",
-    image:{type:"jpeg",quality:0.99},
-    html2canvas:{scale:2,useCORS:true,backgroundColor:"#ffffff",logging:false,scrollX:0,scrollY:0,windowWidth:holder.scrollWidth},
-    jsPDF:{unit:"mm",format:"a4",orientation:"landscape",compress:true},
-    pagebreak:{mode:["css","legacy"],avoid:["tr","th","td",".heading"]}
-   }).from(page).save();
-  }finally{holder.remove();if(popup&&!popup.closed)popup.close();}
-  return{pages:1,format:"A4 landscape PDF",downloaded:true};
+  if(!popup||popup.closed)throw new Error("The timetable preview window is no longer available. Allow pop-ups and try again.");
+  if(o.append&&popup.document.body.querySelector("main.page")){
+   const extra=popup.document.importNode(page,true);
+   extra.style.pageBreakBefore="always";
+   extra.style.breakBefore="page";
+   popup.document.body.appendChild(extra);
+  }else{
+   popup.document.open();
+   popup.document.write(html);
+   popup.document.close();
+  }
+  popup.document.title=title;
+  popup.focus();
+  return{pages:1,format:"A4 landscape HTML print-to-PDF",previewReady:true};
  }catch(error){if(popup&&!popup.closed)popup.close();throw error}
 }
 
