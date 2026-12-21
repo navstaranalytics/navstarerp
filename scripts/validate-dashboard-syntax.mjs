@@ -138,7 +138,7 @@ assert.ok(reportPortal.includes("data-edit-result")&&reportPortal.includes("data
 assert.ok(reportPortal.includes("Y = Yet to be assessed; X = Absent"),"Y and X mark indicators must be explained to users.");
 assert.ok(reportPortal.includes("/api/assessment-marks/bulk"),"CSV mark uploads must use the validated bulk marks endpoint.");
 const marksBulkApi=fs.readFileSync("functions/api/assessment-marks-bulk.js","utf8");
-assert.ok(marksBulkApi.includes("ta.stream_id=?")&&marksBulkApi.includes("assessment.learning_area_id"),"Teacher bulk uploads must be restricted to exact allocated stream and learning area.");
+assert.ok(marksBulkApi.includes("stream_id=?")&&marksBulkApi.includes("learning_area_id=?"),"Teacher bulk uploads must be restricted to exact allocated stream and learning area.");
 assert.ok(marksBulkApi.includes("learner_learning_areas"),"Bulk uploads must verify learner subject enrolment.");
 assert.ok(marksBulkApi.includes("await env.DB.batch(statements.slice(offset,offset+500))"),"Bulk marks must be committed as one database batch.");
 const marksDataApi=fs.readFileSync("functions/api/data.js","utf8");
