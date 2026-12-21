@@ -52,8 +52,8 @@ export async function onRequestPost({request,env}){
    const existing=await env.DB.prepare("SELECT id,status FROM report_cards WHERE school_id=? AND learner_id=? AND academic_year_id=? AND term_id IS ? LIMIT 1").bind(schoolId,learner.id,yearId,termId).first();
    if(existing&&String(existing.status)==="published")return json({ok:false,error:"One or more report cards in this cohort are already published. Published reports are protected from draft regeneration; an authorised correction workflow is required before replacing them."},409);
    const reportCardId=existing?.id||id();generatedReportCardIds.push(reportCardId);
-   if(existing)updates.push(env.DB.prepare("UPDATE report_cards SET report_data_json=?,status='draft',published_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND school_id=?").bind(JSON.stringify(data),reportCardId,schoolId));
-   else updates.push(env.DB.prepare("INSERT INTO report_cards(id,school_id,learner_id,academic_year_id,term_id,report_data_json,status,created_by) VALUES(?,?,?,?,?,?,'draft',?)").bind(reportCardId,schoolId,learner.id,yearId,termId,JSON.stringify(data),actor.id));
+   if(existing)updates.push(env.DB.prepare("UPDATE report_cards SET report_data_json=?,status='generated',published_at=NULL,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND school_id=?").bind(JSON.stringify(data),reportCardId,schoolId));
+   else updates.push(env.DB.prepare("INSERT INTO report_cards(id,school_id,learner_id,academic_year_id,term_id,report_data_json,status,created_by) VALUES(?,?,?,?,?,?,'generated',?)").bind(reportCardId,schoolId,learner.id,yearId,termId,JSON.stringify(data),actor.id));
   }
   await env.DB.batch(updates);
   return json({ok:true,generated:cohort.length,withMarks:cohort.filter(x=>(byLearner.get(x.id)||[]).length>0).length,report_card_ids:generatedReportCardIds,message:"Generated "+cohort.length+" draft report cards. Download the PDF or approve the collected results."},201);
