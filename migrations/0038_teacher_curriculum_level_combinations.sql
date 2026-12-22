@@ -1,0 +1,3 @@
+ALTER TABLE staff_learning_areas ADD COLUMN stage_code TEXT NOT NULL DEFAULT '';
+UPDATE staff_learning_areas SET stage_code=COALESCE((SELECT la.stage_code FROM learning_areas la WHERE la.school_id=staff_learning_areas.school_id AND la.curriculum=staff_learning_areas.curriculum AND lower(COALESCE(NULLIF(la.catalogue_code,''),NULLIF(la.code,''),la.name))=lower(staff_learning_areas.learning_area_code) AND lower(la.name)=lower(staff_learning_areas.learning_area_name) LIMIT 1),'') WHERE stage_code='';
+CREATE INDEX IF NOT EXISTS idx_staff_learning_areas_level ON staff_learning_areas(school_id,staff_id,curriculum,stage_code,status);
