@@ -217,7 +217,10 @@ export async function onRequestPost({request,env}){
   }
   const groupPlanned=[];
   let searchNodes=0;
-  const searchLimit=Math.max(100000,Math.min(250000,bundles.length*3000));
+  // Bound synchronous backtracking so large school timetables cannot exhaust
+  // the Cloudflare Worker CPU budget and return an opaque 1101/empty response.
+  const searchLimit=Math.max(1500,Math.min(12000,bundles.length*35));
+  const searchDeadline=Date.now()+7000;
   const candidateSlots=bundle=>{
    const dailySlots=slotCache.get(scheduleProfileFor(bundle.members[0].allocation));let candidates=[];
    for(const slot of dailySlots){
@@ -240,16 +243,15 @@ export async function onRequestPost({request,env}){
    const spreadScore=slots=>bundle.members.reduce((total,member)=>{
     const loads=dailyLoads.get(member.key)||new Map(),day=slots[0].weekday,dayLoad=loads.get(day)||0;
     const previous=loads.get(day-1)||0,next=loads.get(day+1)||0;
-    const sameAreaPeriod=groupPlanned.filter(x=>x.learning_area_id===member.allocation.learning_area_id&&x.grade_level_id===member.allocation.grade_level_id&&x.stream_id===member.allocation.stream_id&&slots.some(slot=>x.period===slot.period)).length;
     const periodBalance=slots.reduce((sum,slot)=>sum+(periodLoads.get(slot.period)||0),0);
-    return total+dayLoad*100+sameAreaPeriod*35+(previous+next)*12+periodBalance;
+    return total+dayLoad*100+(previous+next)*12+periodBalance;
    },0);
    candidates.sort((a,b)=>spreadScore(a)-spreadScore(b));
    return candidates;
   };
   const placeAll=remaining=>{
    if(!remaining.length)return true;
-   if(++searchNodes>searchLimit)return false;
+   if(++searchNodes>searchLimit||(searchNodes%64===0&&Date.now()>searchDeadline))return false;
    let selectedIndex=-1,selectedOptions=null;
    for(let i=0;i<remaining.length;i++){
     const options=candidateSlots(remaining[i]);
@@ -337,5 +339,5 @@ export async function onRequestPost({request,env}){
   for(const x of planned)statements.push(env.DB.prepare("INSERT INTO timetable_entries(id,school_id,academic_year_id,term_id,grade_level_id,stream_id,learning_area_id,staff_id,weekday,start_time,end_time,room,generated_run_id,lesson_session_id,lesson_length,lesson_part) VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL,?,?,?,?)").bind(id(),schoolId,yearId,termId,x.grade_level_id,x.stream_id,x.learning_area_id,x.staff_id,x.weekday,x.start_time,x.end_time,runId,x.lesson_session_id,x.lesson_length||1,x.lesson_part||1));
   await env.DB.batch(statements);
   return json({ok:true,runId,generated:planned.length,periodsPerDay:Math.max(...Object.values(stageSchedules).map(x=>buildSlots(x).length/x.days.length)),stageSchedules:Object.keys(stageSchedules),schoolDayEnds:"stage-specific",classes:new Set(planned.map(x=>x.grade_level_id+":"+(x.stream_id||""))).size,streams:new Set(planned.map(x=>x.stream_id).filter(Boolean)).size,teachers:new Set(planned.map(x=>x.staff_id).filter(Boolean)).size,message:planned.length+" lesson periods generated from the school curriculum. The selected timetable has been replaced; allocated-teacher and class collision checks passed."},201);
- }catch(e){console.error("Automatic timetable generation",e);return json({ok:false,error:"Automatic timetable generation failed. No success was confirmed."},500)}
+ }catch(e){console.error("Automatic timetable generation",e);return json({ok:false,error:"Automatic timetable generation failed: "+String(e?.message||"Unexpected server error").slice(0,500)+". No success was confirmed."},500)}
 }
