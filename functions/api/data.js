@@ -1135,7 +1135,7 @@ export async function onRequestPatch({request,env}){
   }
   if(name==="learning-areas"&&!a.user.is_super_admin){
     let submitted;try{submitted=await request.clone().json()}catch{submitted={}}
-    const allowedFields=new Set(["name","code","is_active","subject_type","is_mandatory","weekly_lessons","double_lessons_per_week","department_id","pathway"]);
+    const allowedFields=new Set(["name","code","catalogue_code","is_active","subject_type","is_mandatory","weekly_lessons","double_lessons_per_week","department_id","pathway"]);
     if(!Object.keys(submitted).length||Object.keys(submitted).some(k=>!allowedFields.has(k)))return json({ok:false,error:"Only learning-area details and school offering settings can be changed here."},403);
     if(submitted.weekly_lessons!==undefined||submitted.double_lessons_per_week!==undefined){
       const current=await env.DB.prepare("SELECT weekly_lessons,double_lessons_per_week FROM learning_areas WHERE id=? AND school_id=?").bind(recordId,a.user.school_id).first();
