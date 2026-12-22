@@ -162,26 +162,50 @@ async function downloadTimetableVector(source,filename,mode){
   const o=pages[0],days=o.days||[],periods=o.periods||[],breaks=o.breaks||[],classes=o.classes||[],items=o.items||[],breaksByAfter=new Map();
   breaks.forEach(br=>{const n=Number(br.after_period)||0;if(!breaksByAfter.has(n))breaksByAfter.set(n,[]);breaksByAfter.get(n).push(br)});
   const timeline=[];(breaksByAfter.get(0)||[]).forEach(br=>timeline.push({break:br}));periods.forEach(p=>{timeline.push({period:p});(breaksByAfter.get(Number(p.number))||[]).forEach(br=>timeline.push({break:br}))});
-  const shortClassStream=c=>{const source=[c.stage_code,c.grade_code,c.grade_label,c.grade_name,c.class_name].filter(Boolean).join(" "),curriculum=String(c.curriculum||"").toLowerCase(),formMatch=source.match(/(?:Form|F)\s*(\d+)/i),gradeMatch=source.match(/(?:Grade|G)\s*(\d+)/i)||source.match(/\b(\d{1,2})\b/),is844=/8\s*[-–]?\s*4\s*[-–]?\s*4|844|8-4-4/.test(curriculum)||!!formMatch,isCbe=/cbe|competency|grade/.test(curriculum)||/grade/i.test(source),number=formMatch?.[1]||gradeMatch?.[1]||gradeMatch?.[2]||"",base=(is844||(!isCbe&&formMatch)?"F":"G")+(number||""),stream=String(c.stream_label||c.stream_name||"").trim(),direction=stream.match(/north|south|east|west/i),suffix=direction?direction[0][0].toUpperCase():stream.replace(/[^A-Za-z]/g,"").slice(0,1).toUpperCase();return base+suffix};
-  const baseFont=Math.max(5.2,Math.min(8,8-classes.length*.035-timeline.length*.055));
-  doc.setFillColor(12,31,61);doc.rect(0,0,W,H,"F");doc.setFillColor(23,59,109);doc.rect(0,0,W,12,"F");doc.setDrawColor(112,151,201);doc.setLineWidth(.8);doc.roundedRect(17,19,W-34,H-38,3,3,"S");doc.setFont("Tinos","bold");doc.setTextColor(255,255,255);doc.setFontSize(13);doc.text("NAVSTAR ANALYTICS",W/2,42,{align:"center"});doc.setDrawColor(112,151,201);doc.line(W/2-35,50,W/2+35,50);doc.setFontSize(31);doc.text("MASTER TIMETABLE",W/2,83,{align:"center"});doc.setFont("Tinos","normal");doc.setFontSize(14);doc.text(String(o.schoolName||"School").toLocaleUpperCase(),W/2,98,{align:"center",maxWidth:W-48});doc.setFontSize(12);doc.text(String(o.academicYearLabel||"").toUpperCase(),W/2,119,{align:"center"});doc.setFontSize(11);doc.text(String(o.termLabel||"").toUpperCase(),W/2,129,{align:"center"});doc.setFontSize(9);doc.setTextColor(190,207,229);doc.text("WHOLE-SCHOOL CLASS AND STREAM SCHEDULE",W/2,157,{align:"center"});doc.text("Prepared by Navstar Analytics",W/2,H-29,{align:"center"});
+  const shortClassStream=c=>{const source=[c.stage_code,c.grade_code,c.grade_label,c.grade_name,c.class_name].filter(Boolean).join(" "),curriculum=String(c.curriculum||"").toLowerCase(),formMatch=source.match(/(?:Form|F)\\s*(\\d+)/i),gradeMatch=source.match(/(?:Grade|G)\\s*(\\d+)/i)||source.match(/\\b(\\d{1,2})\\b/),is844=/8\\s*[-–]?\\s*4\\s*[-–]?\\s*4|844|8-4-4/.test(curriculum)||!!formMatch,isCbe=/cbe|competency|grade/.test(curriculum)||/grade/i.test(source),number=formMatch?.[1]||gradeMatch?.[1]||gradeMatch?.[2]||"",base=(is844||(!isCbe&&formMatch)?"F":"G")+(number||""),stream=String(c.stream_label||c.stream_name||"").trim(),direction=stream.match(/north|south|east|west/i),suffix=direction?direction[0][0].toUpperCase():stream.replace(/[^A-Za-z]/g,"").slice(0,1).toUpperCase();return base+suffix};
+  const availableHeight=H-39,compactRowHeight=Math.max(3.8,Math.min(11,availableHeight/Math.max(1,classes.length))),subjectFont=Math.max(5.8,Math.min(10,compactRowHeight*1.05)),teacherFont=Math.max(5.2,subjectFont-1);
+  const navy=[20,43,75],ink=[15,15,15];
+  // Clean white cover with a vector-drawn Navstar monogram; no raster image or color blocks.
+  doc.setFillColor(255,255,255);doc.rect(0,0,W,H,"F");doc.setDrawColor(...navy);doc.setTextColor(...navy);doc.setLineWidth(1.2);
+  doc.circle(W/2,H/2-34,19,"S");doc.setLineWidth(2.1);doc.line(W/2-10,H/2-25,W/2-10,H/2-43);doc.line(W/2-10,H/2-43,W/2+10,H/2-25);doc.line(W/2+10,H/2-25,W/2+10,H/2-43);
+  doc.setLineWidth(1);doc.line(W/2-29,H/2-34,W/2-19,H/2-34);doc.line(W/2+19,H/2-34,W/2+29,H/2-34);doc.line(W/2-25,H/2-39,W/2-19,H/2-34);doc.line(W/2-25,H/2-29,W/2-19,H/2-34);doc.line(W/2+25,H/2-39,W/2+19,H/2-34);doc.line(W/2+25,H/2-29,W/2+19,H/2-34);
+  doc.setFont("Tinos","bold");doc.setFontSize(17);doc.text("NAVSTAR ANALYTICS",W/2,H/2+2,{align:"center"});doc.setLineWidth(.6);doc.line(W/2-43,H/2+9,W/2+43,H/2+9);
+  doc.setFontSize(25);doc.text("MASTER TIMETABLE",W/2,H/2+29,{align:"center"});doc.setFont("Tinos","normal");doc.setFontSize(14);doc.text(String(o.schoolName||"School").toLocaleUpperCase(),W/2,H/2+43,{align:"center",maxWidth:W-40});
+  doc.setFontSize(11);doc.text([o.academicYearLabel,o.termLabel].filter(Boolean).join(" · ").toLocaleUpperCase(),W/2,H/2+56,{align:"center",maxWidth:W-40});
+  doc.setFontSize(8);doc.text("Prepared by Navstar Analytics",W/2,H-15,{align:"center"});
   days.forEach((day,dayIndex)=>{
-   doc.addPage("a4","landscape");
-   header(o.schoolName,String(day.label||day.name||"DAY").toUpperCase(),"MASTER TIMETABLE","Navstar Analytics · Active planned classes and streams",dayIndex+2,days.length+1,14);
-   const rows=classes.map(c=>{
-    const row=[{content:shortClassStream(c),styles:{fontStyle:"bold",textColor:navy,halign:"center"}}];
+   doc.addPage("a4","landscape");doc.setFillColor(255,255,255);doc.rect(0,0,W,H,"F");
+   doc.setFont("Tinos","bold");doc.setTextColor(...navy);doc.setFontSize(17);doc.text(String(day.label||day.name||"DAY").toUpperCase(),W/2,15,{align:"center"});
+   doc.setDrawColor(...navy);doc.setLineWidth(.45);doc.line(M,19,W-M,19);
+   const rows=classes.map((c,classIndex)=>{
+    const row=[{content:shortClassStream(c),styles:{fontStyle:"bold",fontSize:Math.max(6,subjectFont),textColor:ink,halign:"center"}}];
     timeline.forEach(slot=>{
-     if(slot.break){const br=slot.break,label=String(br.label||br.type||"BREAK").toUpperCase(),mins=Number(br.duration_minutes||0);row.push({content:Array.from(label).join("\n")+(mins?"\n"+mins+" MIN":""),styles:{fontStyle:"bold",fontSize:Math.max(5,baseFont-1),fillColor:[239,242,247],textColor:ink}});return}
+     if(slot.break){
+      if(classIndex>0)return;
+      const br=slot.break,label=String(br.label||br.type||"BREAK").toUpperCase().replace(/\\s+/g,""),mins=Number(br.duration_minutes||0);
+      row.push({content:Array.from(label).join("\\n")+(mins?"\\n"+mins+"\\nMIN":""),rowSpan:classes.length,styles:{fontStyle:"bold",fontSize:Math.max(5.2,Math.min(7,subjectFont-.5)),fillColor:[255,255,255],textColor:ink,halign:"center",valign:"middle",cellPadding:.25}});
+      return;
+     }
      const p=slot.period,found=items.filter(x=>Number(x.weekday)===Number(day.value)&&Number(x.period)===Number(p.number)&&String(x._class_key||"")===String(c.key));
-     if(!found.length){row.push("—");return}
-     const cellParts=[],seenSimultaneous=new Set();found.forEach(x=>{const group=String(x.simultaneous_group||"");if(group){if(seenSimultaneous.has(group))return;seenSimultaneous.add(group);const members=found.filter(y=>String(y.simultaneous_group||"")===group),teacherCode=[...new Set(members.map(y=>String(y.teacher_code||"").trim()).filter(Boolean))][0]||"",areaCode=[...new Set(members.map(y=>String(y.learning_area_code||y.code||y.learning_area||"").trim()).filter(Boolean))][0]||"—";cellParts.push([teacherCode,areaCode].filter(Boolean).join("\n"));return;}cellParts.push([x.learning_area_code||x.code||x.learning_area||"Learning area",x.teacher_code||x.teacher||x.teacher_name||""].filter(Boolean).join("\n"));});row.push({content:cellParts.join("\n"),styles:{fontSize:8,halign:"center",valign:"middle"}});
+     if(!found.length){row.push({content:"",styles:{fillColor:[255,255,255]}});return}
+     const cellParts=[],seenSimultaneous=new Set();
+     found.forEach(x=>{
+      const group=String(x.simultaneous_group||"");
+      if(group){
+       if(seenSimultaneous.has(group))return;seenSimultaneous.add(group);
+       const members=found.filter(y=>String(y.simultaneous_group||"")===group),teacherCode=[...new Set(members.map(y=>String(y.teacher_code||"").trim()).filter(Boolean))][0]||"",areaCode=[...new Set(members.map(y=>String(y.learning_area_code||y.code||y.learning_area||"").trim()).filter(Boolean))][0]||"—";
+       cellParts.push({area:areaCode,teacher:teacherCode});
+      }else cellParts.push({area:String(x.learning_area_code||x.code||x.learning_area||"Learning area"),teacher:String(x.teacher_code||x.teacher||x.teacher_name||"")});
+     });
+     const content=cellParts.map(part=>[part.area,part.teacher].filter(Boolean).join("\\n")).join("\\n");
+     row.push({content,styles:{fontSize:subjectFont,fontStyle:"bold",textColor:ink,halign:"center",valign:"middle",cellPadding:.25}});
     });
     return row;
    });
-   const head=[{content:"CLASS / STREAM",styles:{halign:"center"}},...timeline.map(slot=>slot.break?{content:String(slot.break.label||slot.break.type||"BREAK").toUpperCase()+"\n"+String(Number(slot.break.duration_minutes||0))+" MIN",styles:{fontStyle:"bold",halign:"center",fillColor:[91,105,125]}}:{content:"P"+String(slot.period.number)+"\n"+String(slot.period.start||"")+"-"+String(slot.period.end||""),styles:{fontStyle:"bold",halign:"center"}})];
-   const breakCount=timeline.filter(x=>x.break).length,periodCount=timeline.length-breakCount,classWidth=30,breakWidth=breakCount?Math.min(11,Math.max(7,42/breakCount)):0,periodWidth=(W-2*M-classWidth-breakWidth*breakCount)/Math.max(1,periodCount);
-   const compactRowHeight=Math.max(3.2,Math.min(7.5,(H-51)/Math.max(1,classes.length)));
-   doc.autoTable({startY:39,head:[head],body:rows,theme:"grid",margin:{left:M,right:M,top:39,bottom:7},tableWidth:W-2*M,pageBreak:"avoid",rowPageBreak:"avoid",showHead:"firstPage",styles:{font:"Tinos",fontSize:baseFont,cellPadding:.35,overflow:"linebreak",valign:"middle",halign:"center",textColor:ink,lineColor:[165,178,194],lineWidth:.15,minCellHeight:compactRowHeight},headStyles:{fillColor:navy,textColor:[255,255,255],fontStyle:"bold",fontSize:Math.max(5.2,baseFont+.3),cellPadding:.65},columnStyles:{0:{cellWidth:classWidth,fontStyle:"bold"},...Object.fromEntries(timeline.map((slot,i)=>[i+1,{cellWidth:slot.break?breakWidth:periodWidth,fontStyle:slot.break?"bold":"normal"}]))},didParseCell:data=>{if(data.section==="body"&&data.column.index===0)data.cell.styles.fillColor=[235,241,249];if(data.section==="body"&&timeline[data.column.index-1]?.break)data.cell.styles.fillColor=[239,242,247]}});
+   const head=[{content:"CLASS",styles:{halign:"center",fontStyle:"bold",fillColor:[255,255,255],textColor:ink}},...timeline.map(slot=>slot.break?{content:"",styles:{fillColor:[255,255,255],textColor:ink}}:{content:"P"+String(slot.period.number)+"\\n"+String(slot.period.start||"")+"–"+String(slot.period.end||""),styles:{fontStyle:"bold",halign:"center",fillColor:[255,255,255],textColor:ink}})];
+   const breakCount=timeline.filter(x=>x.break).length,periodCount=timeline.length-breakCount,classWidth=18,breakWidth=breakCount?Math.min(9,Math.max(5,28/breakCount)):0,periodWidth=(W-2*M-classWidth-breakWidth*breakCount)/Math.max(1,periodCount);
+   doc.autoTable({startY:24,head:[head],body:rows,theme:"grid",margin:{left:M,right:M,top:24,bottom:7},tableWidth:W-2*M,pageBreak:"avoid",rowPageBreak:"avoid",showHead:"firstPage",styles:{font:"Tinos",fontSize:subjectFont,cellPadding:.25,overflow:"linebreak",valign:"middle",halign:"center",textColor:ink,lineColor:[70,70,70],lineWidth:.25,minCellHeight:compactRowHeight,fillColor:[255,255,255]},headStyles:{fillColor:[255,255,255],textColor:ink,fontStyle:"bold",fontSize:Math.max(6,Math.min(8,subjectFont)),cellPadding:.45,lineColor:[35,35,35],lineWidth:.35},columnStyles:{0:{cellWidth:classWidth,fontStyle:"bold"},...Object.fromEntries(timeline.map((slot,i)=>[i+1,{cellWidth:slot.break?breakWidth:periodWidth,fontStyle:"bold"}]))},didParseCell:data=>{data.cell.styles.fillColor=[255,255,255];data.cell.styles.textColor=ink}});
+   doc.setFont("Tinos","normal");doc.setFontSize(7);doc.setTextColor(80,80,80);doc.text(String(dayIndex+2),W-M,H-4,{align:"right"});
   });
 
  }else{
