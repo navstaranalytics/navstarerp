@@ -404,24 +404,22 @@ function setupLearningAreasTabs(){
  if(!addPanel||!catalogue||!allocation)return;
  const tabs=document.createElement("div");tabs.className="workspace-subtabs";tabs.id="learningAreasSubtabs";tabs.setAttribute("role","tablist");tabs.setAttribute("aria-label","Learning Areas sections");
  const paneHost=document.createElement("div");paneHost.id="learningAreasPanes";
- const definitions=[["catalogue","Super Admin Catalogue"],["ours","Our Learning Areas"],["levels","Classes & Levels"],["add","Add Learning Area"],["allocation","Learner Allocation"]];
+ const definitions=[["ours","Our Learning Areas"],["levels","Classes & Levels"],["add","Add Learning Area"],["allocation","Learner Allocation"]];
  for(let i=0;i<definitions.length;i++){
   const [key,label]=definitions[i],button=document.createElement("button");button.type="button";button.textContent=label;button.dataset.learningAreaTab=key;button.setAttribute("role","tab");button.setAttribute("aria-selected",i===0?"true":"false");button.classList.toggle("active",i===0);tabs.appendChild(button);
   const pane=document.createElement("div");pane.dataset.learningAreaPane=key;pane.classList.toggle("hidden",i!==0);paneHost.appendChild(pane);
  }
  const panes=Object.fromEntries(Array.from(paneHost.children).map(p=>[p.dataset.learningAreaPane,p]));
- const filters=$("learningAreaFilters"),allocationCatalogue=$("allocationCataloguePane");
- // Replace the old Teacher Allocations shortcut first, then move the real catalogue panel
- // into the Learning Areas tab. Reversing this order detached the panel and left a blank tab.
- if(allocationCatalogue)allocationCatalogue.innerHTML='<div class="panel"><div class="panelbody"><p class="muted">The central Super Admin catalogue is managed from this Learning Areas section.</p></div></div>';
- const centralPanel=allocationCatalogue?.querySelector(":scope > .panel");
- if(centralPanel)panes.catalogue.append(centralPanel);
+ const filters=$("learningAreaFilters");
+ // The central Super Admin catalogue is not a school-dashboard tab. Keep this
+ // workspace focused on the school's own offerings, confirmed classes, adding areas,
+ // and learner allocation; this removes the duplicate blank catalogue tab.
  if(filters)panes.ours.append(filters);
  panes.ours.append(catalogue);
  panes.levels.innerHTML='<div class="panel" style="margin:0"><div class="panelhead"><h3 style="margin:0">Confirmed classes and curriculum levels</h3><span class="muted">Learning areas are generated from these settings</span></div><div class="panelbody"><div id="learningAreaLevelsSummary" class="muted">Loading confirmed classes and levels…</div></div></div>';
  panes.add.append(addPanel);panes.allocation.append(allocation);
  body.dataset.learningTabsReady="1";body.insertBefore(paneHost,body.firstChild);host.insertBefore(tabs,panel);
- tabs.addEventListener("click",event=>{const button=event.target instanceof Element?eventClosest(event, "[data-learning-area-tab]"):null;if(!button)return;const key=button.dataset.learningAreaTab;tabs.querySelectorAll("[data-learning-area-tab]").forEach(item=>{const active=item===button;item.classList.toggle("active",active);item.setAttribute("aria-selected",active?"true":"false")});paneHost.querySelectorAll("[data-learning-area-pane]").forEach(pane=>pane.classList.toggle("hidden",pane.dataset.learningAreaPane!==key));if(key==="catalogue")loadBroadCatalogue();else loadAcademicSetup()});
+ tabs.addEventListener("click",event=>{const button=event.target instanceof Element?eventClosest(event, "[data-learning-area-tab]"):null;if(!button)return;const key=button.dataset.learningAreaTab;tabs.querySelectorAll("[data-learning-area-tab]").forEach(item=>{const active=item===button;item.classList.toggle("active",active);item.setAttribute("aria-selected",active?"true":"false")});paneHost.querySelectorAll("[data-learning-area-pane]").forEach(pane=>pane.classList.toggle("hidden",pane.dataset.learningAreaPane!==key));loadAcademicSetup()});
 }
 // Optional UI setup is deferred until after core session startup.
 const resources={learners:"learners",staff:"staff",attendance:"attendance-sessions",timetable:"timetable",finance:"finance-transactions",assessments:"assessments","boarding-houses":"boarding-houses","boarding-allocations":"boarding-allocations"};
@@ -455,7 +453,7 @@ async function api(url,opt={}){
 }
 try{relocateSchoolSettingsPanels();setupLearningAreasTabs();
 $("settingsSubtabs")?.addEventListener("click",e=>{const b=eventClosest(e, "[data-settings-target]");if(!b)return;const id=b.dataset.settingsTarget;document.querySelectorAll("#settingsSubtabs [data-settings-target]").forEach(x=>{const active=x===b;x.classList.toggle("active",active);x.setAttribute("aria-selected",active?"true":"false")});document.querySelectorAll("#school-settings .settings-pane").forEach(x=>x.classList.toggle("hidden",x.id!==id));if(id==="settingsReportCards"){loadReportCardDesign();loadReportCardHistory()}});
-document.addEventListener("click",e=>{if(eventClosest(e, "[data-open-learning-areas]"))switchView("learning-areas");if(eventClosest(e, "#openSchoolLearningCatalogue")){switchView("learning-areas");document.querySelector('[data-learning-area-tab="catalogue"]')?.click()}});
+document.addEventListener("click",e=>{if(eventClosest(e, "[data-open-learning-areas]")||eventClosest(e, "#openSchoolLearningCatalogue"))switchView("learning-areas")});
 $("refreshLearningAreas")?.addEventListener("click",async()=>{const b=$("refreshLearningAreas");b.disabled=true;try{await loadAcademicSetup();message("notice","Learning-area catalogue refreshed from the latest school-level assignments.")}catch(e){message("notice",e.message,true)}finally{b.disabled=false}});
 $("requestLearningArea")?.addEventListener("click",()=>{switchView("support");const f=$("supportForm");if(f){f.elements.subject.value="Learning area catalogue request";f.elements.category.value="feature";f.elements.description.value="Please review this request to add a learning area to our school’s catalogue.\n\nRequested learning area:\nCurriculum and class / level:\nPathway (if applicable):\nReason / curriculum reference:"}message("notice","Complete the learning-area request and send it to Navstar Super Admin for review.")});
 const layoutRoot=document.querySelector(".layout");const sidebarToggle=document.getElementById("sidebarToggle");function setSidebarCollapsed(collapsed){layoutRoot.classList.toggle("sidebar-collapsed",collapsed);layoutRoot.classList.toggle("mobile-sidebar-open",!collapsed&&window.matchMedia("(max-width:850px)").matches);sidebarToggle.setAttribute("aria-expanded",String(!collapsed));sidebarToggle.setAttribute("aria-label",collapsed?"Expand navigation":"Collapse navigation");sidebarToggle.title=collapsed?"Expand navigation":"Collapse navigation";}if(window.matchMedia("(max-width:850px)").matches)setSidebarCollapsed(true);sidebarToggle.addEventListener("click",()=>{const collapsed=layoutRoot.classList.contains("sidebar-collapsed")||!layoutRoot.classList.contains("mobile-sidebar-open")&&window.matchMedia("(max-width:850px)").matches;setSidebarCollapsed(!collapsed)});
