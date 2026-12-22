@@ -1108,7 +1108,7 @@ async function loadTimetableArchive(){
   view.addEventListener("change",refresh);grade.addEventListener("change",refresh);stream.addEventListener("change",refresh);teacher.addEventListener("change",refresh);refresh();
   open.addEventListener("click",async()=>{
    let selected=entries.slice();
-   if(view.value==="class"){if(!grade.value){message("autoTimetableNotice","Choose a class first.",true);return}selected=selected.filter(x=>String(x.grade_level_id||x.grade_name)===String(grade.value));if(stream.value)selected=selected.filter(x=>String(x.stream_id||"")===String(stream.value))}
+   if(view.value==="class"){if(!grade.value){message("autoTimetableNotice","Choose a class first.",true);return}if(!stream.value){message("autoTimetableNotice","Choose the specific stream to download. Select a stream instead of leaving the filter on All streams.",true);return}selected=selected.filter(x=>String(x.grade_level_id||x.grade_name)===String(grade.value)&&String(x.stream_id||"")===String(stream.value));if(!selected.length){message("autoTimetableNotice","No saved timetable entries match the selected class and stream.",true);return}}
    if(view.value==="whole-school"){
     const latestEntry=entries.slice().sort((a,b)=>String(b._created_at||"").localeCompare(String(a._created_at||"")))[0];
     if(!latestEntry){message("autoTimetableNotice","No saved whole-school timetable is available.",true);return}
