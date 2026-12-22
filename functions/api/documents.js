@@ -36,7 +36,7 @@ export async function onRequestGet({request,env}){
  const parts=new URL(request.url).pathname.split("/").filter(Boolean),documentId=parts.length>2?decodeURIComponent(parts[2]):"";
  try{
   if(!documentId){
-   const rows=await env.DB.prepare("SELECT id,title,category,original_filename,content_type,size_bytes,uploaded_by,status,created_at FROM school_documents WHERE school_id=? ORDER BY created_at DESC LIMIT 500").bind(c.schoolId).all();
+   const rows=await env.DB.prepare("SELECT id,title,category,learner_id,original_filename,content_type,size_bytes,uploaded_by,status,created_at FROM school_documents WHERE school_id=? ORDER BY created_at DESC LIMIT 500").bind(c.schoolId).all();
    return json({ok:true,records:rows.results||[]});
   }
   const row=await env.DB.prepare("SELECT id,school_id,original_filename,content_type,r2_key,status FROM school_documents WHERE id=? AND school_id=?").bind(documentId,c.schoolId).first();
@@ -54,8 +54,9 @@ export async function onRequestGet({request,env}){
 export async function onRequestPost({request,env}){
  const c=await context(request,env);if(c.response)return c.response;
  let form;try{form=await request.formData()}catch{return json({ok:false,error:"Upload form is invalid."},400)}
- const file=form.get("file"),title=String(form.get("title")||"").trim(),category=String(form.get("category")||"General").trim().slice(0,80)||"General";
+ const file=form.get("file"),title=String(form.get("title")||"").trim(),category=String(form.get("category")||"General").trim().slice(0,80)||"General",learnerId=String(form.get("learner_id")||"").trim()||null;
  if(!(file instanceof File)||!file.size)return json({ok:false,error:"Choose a file to upload."},400);
+ if(learnerId){const learner=await env.DB.prepare("SELECT id FROM learners WHERE id=? AND school_id=?").bind(learnerId,c.schoolId).first();if(!learner)return json({ok:false,error:"Choose a learner registered in this school."},400);}
  if(file.size>MAX_BYTES)return json({ok:false,error:"Each document must be 25 MB or smaller."},413);
  const extension=String(file.name||"").split(".").pop().toLowerCase();
  if(!ALLOWED_TYPES.has(file.type)||!(TYPE_EXTENSIONS[file.type]||[]).includes(extension))return json({ok:false,error:"Unsupported or mismatched file type. Upload PDF, image, Word, Excel, PowerPoint, CSV or text files."},415);
@@ -72,8 +73,8 @@ export async function onRequestPost({request,env}){
    try{await env.R2.delete(key)}catch{}
    return json({ok:false,error:"R2 upload verification failed. The document was not registered."},502);
   }
-  await env.DB.prepare("INSERT INTO school_documents(id,school_id,title,category,original_filename,content_type,size_bytes,r2_key,uploaded_by,status) VALUES(?,?,?,?,?,?,?,?,?,'active')").bind(id,c.schoolId,displayTitle,category,original,file.type,bytes.byteLength,key,c.user.id).run();
-  const record=await env.DB.prepare("SELECT id,title,category,original_filename,content_type,size_bytes,status,created_at FROM school_documents WHERE id=? AND school_id=?").bind(id,c.schoolId).first();
+  await env.DB.prepare("INSERT INTO school_documents(id,school_id,title,category,learner_id,original_filename,content_type,size_bytes,r2_key,uploaded_by,status) VALUES(?,?,?,?,?,?,?,?,?,?,'active')").bind(id,c.schoolId,displayTitle,category,learnerId,original,file.type,bytes.byteLength,key,c.user.id).run();
+  const record=await env.DB.prepare("SELECT id,title,category,learner_id,original_filename,content_type,size_bytes,status,created_at FROM school_documents WHERE id=? AND school_id=?").bind(id,c.schoolId).first();
   if(!record)throw new Error("D1 read-back did not confirm the document metadata.");
   return json({ok:true,record,message:"Document uploaded, verified in R2 and registered in D1."},201);
  }catch(error){
