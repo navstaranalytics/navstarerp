@@ -1130,7 +1130,7 @@ async function loadTimetableArchive(){
     const classKeys=new Set(classes.map(c=>c.key));
     const areaRecords=Array.isArray(timetableRefs?.areas)?timetableRefs.areas:[];
     const streamNames=new Map(streamRecords.map(st=>[String(st.id),String(st.name||st.stream_name||"")]));
-    const compactClassStream=(className,streamName)=>{const match=String(className||"").match(/(Form|F|Grade|G)\\s*(\\d+)/i),prefix=match?/^(Form|F)$/i.test(match[1])?"F":"G":"","base=match?prefix+match[2]:String(className||"C").replace(/[^A-Za-z0-9]/g,"").slice(0,3).toUpperCase(),stream=String(streamName||"").trim(),direction=stream.match(/north|south|east|west/i),suffix=direction?direction[0][0].toUpperCase():stream.replace(/[^A-Za-z]/g,"").slice(0,1).toUpperCase();return base+suffix};
+    const compactClassStream=(className,streamName)=>{const match=String(className||"").match(/(Form|F|Grade|G)\\s*(\\d+)/i),prefix=match?/^(Form|F)$/i.test(match[1])?"F":"G":"",base=match?prefix+match[2]:String(className||"C").replace(/[^A-Za-z0-9]/g,"").slice(0,3).toUpperCase(),stream=String(streamName||"").trim(),direction=stream.match(/north|south|east|west/i),suffix=direction?direction[0][0].toUpperCase():stream.replace(/[^A-Za-z]/g,"").slice(0,1).toUpperCase();return base+suffix};
     const syncConfigs=configEntry._config?.synchronized_learning_areas||[];
     scopeEntries.forEach(x=>{
      x._class_key=String(x.grade_level_id||"")+"|"+String(x.stream_id||"");
