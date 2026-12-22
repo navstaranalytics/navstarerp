@@ -19,7 +19,7 @@ export async function onRequestPost({request,env}){
   env.DB.prepare("SELECT id,name FROM academic_years WHERE school_id=?").bind(schoolId).all(),
   env.DB.prepare("SELECT id,curriculum,stage_code,code,catalogue_code,name,pathway,is_mandatory,is_active FROM learning_areas WHERE school_id=? AND is_active=1").bind(schoolId).all(),
   env.DB.prepare("SELECT id,learner_id,academic_year_id,grade_level_id,stream_id FROM learner_enrollments WHERE school_id=? AND status='active'").bind(schoolId).all(),
-  env.DB.prepare("SELECT id,grade_level_id,name,status FROM streams WHERE school_id=?").bind(schoolId).all()
+  env.DB.prepare("SELECT id,grade_level_id,name,status,pathway_mode,pathway FROM streams WHERE school_id=?").bind(schoolId).all()
  ])}catch(e){console.error("Learner learning-area allocation lookup",e);return json({ok:false,error:"School enrolment and learning-area data could not be loaded."},500)}
  const learnerMap=new Map((learners.results||[]).map(x=>[norm(x.admission_number),x])),gradeRows=grades.results||[],yearRows=years.results||[],areaRows=areas.results||[],enrollmentRows=enrolments.results||[],streamRows=streams.results||[];
  const problems=[],prepared=[],seen=new Set();
@@ -31,17 +31,17 @@ export async function onRequestPost({request,env}){
   const year=yearRows.find(x=>norm(x.name)===norm(r.academic_year));if(!year){problems.push({row:line,error:"Academic year was not found."});continue}
   const matches=gradeRows.filter(g=>(norm(g.stage_name)===norm(r.grade)||norm(g.stage_code)===norm(r.grade))&&(!r.curriculum||norm(g.curriculum)===norm(r.curriculum)));
   if(matches.length!==1){problems.push({row:line,error:matches.length?"Class is ambiguous; specify curriculum.":"Active class was not found."});continue}
-  const grade=matches[0],isCbe=/cbe|cbc|competency/i.test(grade.curriculum||""),senior=/senior|secondary/i.test(grade.school_level||"")||/^G1[0-2]$/i.test(grade.stage_code||""),usesPath=isCbe&&senior,pathway=String(r.pathway||learner.pathway||"").trim();
+  const grade=matches[0],isCbe=/cbe|cbc|competency/i.test(grade.curriculum||""),senior=/senior|secondary/i.test(grade.school_level||"")||/^G1[0-2]$/i.test(grade.stage_code||""),usesPath=isCbe&&senior,pathway=String(r.pathway||effectivePathway||"").trim();
   if(usesPath&&!["STEM","Social Sciences","Arts & Sports Science"].includes(pathway)){problems.push({row:line,error:"A CBE Senior School pathway is required."});continue}
   if(!usesPath&&r.pathway){problems.push({row:line,error:"Pathway must be blank for 8-4-4 and non-Senior CBE classes."});continue}
-  const enrollment=enrollmentRows.find(x=>x.learner_id===learner.id&&x.academic_year_id===year.id&&x.grade_level_id===grade.id);
+  const enrollment=enrollmentRows.find(x=>x.learner_id===learner.id&&x.academic_year_id===year.id&&x.grade_level_id===grade.id),stream=enrollment?streamRows.find(x=>x.id===enrollment.stream_id):null,effectivePathway=stream?.pathway_mode==="pathway"?stream.pathway:learner.pathway;
   if(!enrollment){problems.push({row:line,error:"This learner has no active enrolment in the selected academic year and class."});continue}
   if(r.stream){const stream=streamRows.find(x=>x.grade_level_id===grade.id&&norm(x.name)===norm(r.stream)&&x.status==="active");if(!stream||stream.id!==enrollment.stream_id){problems.push({row:line,error:"Stream does not match the learner's active class enrolment."});continue}}
   const key=enrollment.id;if(seen.has(key)){problems.push({row:line,error:"Duplicate learner enrolment in this upload."});continue}seen.add(key);
   const wanted=String(r.learning_areas||"").split(/[;|]/).map(x=>x.trim()).filter(Boolean);if(!wanted.length){problems.push({row:line,error:"Enter at least one learning area using the exact offered names."});continue}
   const pathNorm=norm(pathway),selected=areaRows.filter(a=>a.curriculum===grade.curriculum&&a.stage_code===grade.stage_code&&Number(a.is_mandatory)===1&&(!norm(a.pathway)||["all","all pathways"].includes(norm(a.pathway))||norm(a.pathway)===pathNorm));
-  if(usesPath&&!["STEM","Social Sciences","Arts & Sports Science"].includes(learner.pathway||"")){problems.push({row:line,error:"Set the learner's CBE Senior School pathway on their enrolment record before allocating pathway subjects."});continue}
-  if(usesPath&&r.pathway&&norm(r.pathway)!==norm(learner.pathway)){problems.push({row:line,error:"The uploaded pathway does not match the learner's registered pathway. Update the learner enrolment first."});continue}
+  if(usesPath&&!["STEM","Social Sciences","Arts & Sports Science"].includes(effectivePathway||"")){problems.push({row:line,error:"Set the learner's CBE Senior School pathway on their enrolment record before allocating pathway subjects."});continue}
+  if(usesPath&&r.pathway&&norm(r.pathway)!==norm(effectivePathway)){problems.push({row:line,error:"The uploaded pathway does not match the learner's registered pathway. Update the learner enrolment first."});continue}
   let invalid=false;
   for(const name of wanted){const match=areaRows.find(a=>a.curriculum===grade.curriculum&&a.stage_code===grade.stage_code&&norm(a.name)===norm(name)&&(!norm(a.pathway)||["all","all pathways"].includes(norm(a.pathway))||norm(a.pathway)===pathNorm));
    if(!match){problems.push({row:line,error:"'"+name+"' is not an active learning area offered for this class and pathway."});invalid=true;break}if(!selected.some(x=>x.id===match.id))selected.push(match)}
