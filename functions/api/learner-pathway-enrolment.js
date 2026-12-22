@@ -71,11 +71,12 @@ export async function onRequestPost({request,env}){
   ];
   for(const id of selected){
    const area=available.get(id);
-   statements.push(env.DB.prepare("INSERT INTO learner_learning_areas(id,school_id,enrollment_id,learner_id,learning_area_id,selection_type,selected_by,status) VALUES(?,?,?,?,?,?,?,'active') ON CONFLICT(enrollment_id,learning_area_id) DO UPDATE SET selection_type=excluded.selection_type,selected_by=excluded.selected_by,status='active'").bind(crypto.randomUUID(),auth.schoolId,c.enrollment.id,learnerId,id,Number(area.is_mandatory)===1?"mandatory":"elective",auth.user.id));
+   statements.push(env.DB.prepare("INSERT INTO learner_learning_areas(id,school_id,enrollment_id,learner_id,learning_area_id,selection_type,selected_by,status) VALUES(?,?,?,?,?,?,?,'active') ON CONFLICT(enrollment_id,learning_area_id) DO UPDATE SET selection_type=excluded.selection_type,selected_by=excluded.selected_by,status=CASE WHEN learner_learning_areas.status='completed' THEN 'completed' ELSE 'active' END").bind(crypto.randomUUID(),auth.schoolId,c.enrollment.id,learnerId,id,Number(area.is_mandatory)===1?"mandatory":"elective",auth.user.id));
   }
   await env.DB.batch(statements);
-  const check=await env.DB.prepare("SELECT l.pathway,COUNT(lla.id) AS assigned FROM learners l LEFT JOIN learner_learning_areas lla ON lla.learner_id=l.id AND lla.enrollment_id=? AND lla.status='active' WHERE l.id=? AND l.school_id=? GROUP BY l.id").bind(c.enrollment.id,learnerId,auth.schoolId).first();
-  if(!check||check.pathway!==pathway||Number(check.assigned)!==selected.size)return json({ok:false,error:"The pathway update could not be confirmed. Refresh the learner record before retrying."},409);
-  return json({ok:true,message:"Senior School pathway and learning areas updated successfully.",pathway,learning_area_count:Number(check.assigned),enrollment_id:c.enrollment.id});
+  const check=await env.DB.prepare("SELECT l.pathway,lla.learning_area_id FROM learners l LEFT JOIN learner_learning_areas lla ON lla.learner_id=l.id AND lla.enrollment_id=? AND lla.status IN ('active','completed') WHERE l.id=? AND l.school_id=?").bind(c.enrollment.id,learnerId,auth.schoolId).all();
+  const confirmed=new Set((check.results||[]).map(x=>x.learning_area_id).filter(Boolean));
+  if(!check.results?.length||check.results[0].pathway!==pathway||[...selected].some(id=>!confirmed.has(id)))return json({ok:false,error:"The pathway update could not be confirmed. Refresh the learner record before retrying."},409);
+  return json({ok:true,message:"Senior School pathway and learning areas updated successfully.",pathway,learning_area_count:confirmed.size,enrollment_id:c.enrollment.id});
  }catch(error){console.error("Senior pathway update failed",error);return json({ok:false,error:"The pathway and learning-area update failed. No success confirmation was returned."},500)}
 }
