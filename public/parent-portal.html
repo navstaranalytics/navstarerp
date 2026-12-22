@@ -22,7 +22,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 8px
 <main>
 <div class="intro"><h1 id="welcome">Welcome</h1><div class="muted" id="schoolName">Loading your school information…</div></div>
 <div id="notice" class="notice" role="status">Loading linked student records…</div>
-<section id="learnerPicker" class="grid section" aria-label="Linked learners"></section>
+<section id="learnerPicker" class="grid section" aria-label="Linked students"></section>
 <section id="summary" class="grid section"></section>
 <section class="section"><div class="section-head"><h2>Published reports</h2><span class="muted" id="reportHint"></span></div><div id="reports" class="card"></div></section>
 <section class="section"><div class="section-head"><h2>Class timetable</h2><span class="muted" id="termLabel"></span></div><div id="timetable" class="card"></div></section>
@@ -30,7 +30,7 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 8px
 <script>
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let learners=[],selectedId="";
+let students=[],selectedId="";
 async function api(path,options={}){
  const token=sessionStorage.getItem("navstar_session_token");
  if(!token){location.replace("/login");throw new Error("Your secure session has expired. Please sign in again.")}
@@ -41,11 +41,11 @@ async function api(path,options={}){
 }
 function showNotice(message,isError=false){$("notice").textContent=message;$("notice").className="notice"+(isError?" error":"")}
 function renderPicker(){
- $("learnerPicker").innerHTML=learners.map(l=>'<button type="button" class="card child '+(l.id===selectedId?'active':'')+'" data-learner="'+esc(l.id)+'"><b>'+esc([l.first_name,l.middle_name,l.last_name].filter(Boolean).join(" "))+'</b><div class="label">Admission: '+esc(l.admission_number||"—")+'</div><div class="label">Class: '+esc(l.enrollment?.grade_name||"Not enrolled")+' · '+esc(l.enrollment?.stream_name||"No stream")+'</div></button>').join("");
- $("learnerPicker").querySelectorAll("[data-learner]").forEach(b=>b.addEventListener("click",()=>{selectedId=b.dataset.learner;renderPicker();renderLearner()}));
+ $("learnerPicker").innerHTML=students.map(l=>'<button type="button" class="card child '+(l.id===selectedId?'active':'')+'" data-learner="'+esc(l.id)+'"><b>'+esc([l.first_name,l.middle_name,l.last_name].filter(Boolean).join(" "))+'</b><div class="label">Admission: '+esc(l.admission_number||"—")+'</div><div class="label">Class: '+esc(l.enrollment?.grade_name||"Not enrolled")+' · '+esc(l.enrollment?.stream_name||"No stream")+'</div></button>').join("");
+ $("learnerPicker").querySelectorAll("[data-learner]").forEach(b=>b.addEventListener("click",()=>{selectedId=b.dataset.student;renderPicker();renderLearner()}));
 }
 function renderLearner(){
- const l=learners.find(x=>x.id===selectedId);if(!l)return;
+ const l=students.find(x=>x.id===selectedId);if(!l)return;
  const a=l.attendance||{},total=Number(a.total||0),present=Number(a.present||0),rate=total?Math.round(present/total*100):0;
  $("summary").innerHTML=[
   ["Attendance",rate+"%",present+" present of "+total+" recorded sessions"],
@@ -60,7 +60,7 @@ function renderLearner(){
  $("reports").innerHTML=reports.length?'<div class="table-wrap"><table><thead><tr><th>Academic year</th><th>Term</th><th>Overall</th><th>Learning-area results</th><th>Published</th></tr></thead><tbody>'+reportRows+'</tbody></table></div>':'<div class="empty">No published reports are available yet.</div>';
  const entries=Array.isArray(l.timetable)?l.timetable:[];
  const days=["","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
- $("timetable").innerHTML=entries.length?'<div class="table-wrap"><table><thead><tr><th>Day</th><th>Time</th><th>Learning area</th><th>Room</th></tr></thead><tbody>'+entries.map(t=>'<tr><td>'+esc(days[Number(t.weekday)]||"—")+'</td><td>'+esc(t.start_time||"")+" – "+esc(t.end_time||"")+'</td><td>'+esc(t.learning_area||"—")+'</td><td>'+esc(t.room||"—")+'</td></tr>').join("")+'</tbody></table></div>':'<div class="empty">No timetable entries are available for this learner yet.</div>';
+ $("timetable").innerHTML=entries.length?'<div class="table-wrap"><table><thead><tr><th>Day</th><th>Time</th><th>Learning area</th><th>Room</th></tr></thead><tbody>'+entries.map(t=>'<tr><td>'+esc(days[Number(t.weekday)]||"—")+'</td><td>'+esc(t.start_time||"")+" – "+esc(t.end_time||"")+'</td><td>'+esc(t.learning_area||"—")+'</td><td>'+esc(t.room||"—")+'</td></tr>').join("")+'</tbody></table></div>':'<div class="empty">No timetable entries are available for this student yet.</div>';
  $("termLabel").textContent=l.enrollment?.academic_year||"";
 }
 async function load(){
@@ -70,9 +70,9 @@ async function load(){
   $("welcome").textContent="Welcome, "+(me.user.fullName||"");
   $("schoolName").textContent=me.user.schoolName||"Your school";
   const data=await api("/api/portal/me");
-  learners=data.learners||[];
-  if(!learners.length){showNotice("No learner is linked to this account yet. Please contact your school administrator to verify the parent or learner account link.");$("learnerPicker").innerHTML="";$("summary").innerHTML="";$("reports").innerHTML='<div class="empty">No linked learner records.</div>';$("timetable").innerHTML='<div class="empty">No timetable available.</div>';return}
-  selectedId=learners[0].id;showNotice("Your linked learner information is up to date.");renderPicker();renderLearner();
+  students=data.students||[];
+  if(!students.length){showNotice("No learner is linked to this account yet. Please contact your school administrator to verify the parent or learner account link.");$("learnerPicker").innerHTML="";$("summary").innerHTML="";$("reports").innerHTML='<div class="empty">No linked student records.</div>';$("timetable").innerHTML='<div class="empty">No timetable available.</div>';return}
+  selectedId=students[0].id;showNotice("Your linked learner information is up to date.");renderPicker();renderLearner();
  }catch(error){showNotice(error.message,true)}
 }
 $("logout").addEventListener("click",async()=>{try{await api("/api/auth/logout",{method:"POST"})}catch{}sessionStorage.removeItem("navstar_session_token");location.replace("/login")});
