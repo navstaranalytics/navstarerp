@@ -161,7 +161,7 @@ async function downloadTimetableVector(source,filename,mode){
  if(mode==="whole-school"){
   const o=pages[0],days=o.days||[],periods=o.periods||[],breaks=o.breaks||[],classes=o.classes||[],items=o.items||[],breaksByAfter=new Map();
   breaks.forEach(b=>{const n=Number(b.after_period)||0;if(!breaksByAfter.has(n))breaksByAfter.set(n,[]);breaksByAfter.get(n).push(b)});
-  const shortClass=value=>String(value||"").replace(/\s*[·–-]\s*/g," ").replace(/\b(Form|Grade)\s+(\d+)\b/gi,(_,kind,n)=>/^Form$/i.test(kind)?"F"+n:"G"+n).trim();
+  const shortClass=value=>{const raw=String(value||"").trim(),g=raw.match(/(Form|F|Grade|G)\s*(\d+)/i);if(!g)return raw;const prefix=/^(Form|F)$/i.test(g[1])?"F":"G",stream=raw.slice(g.index+g[0].length).match(/\b(north|south|east|west)\b/i);return prefix+g[2]+(stream?stream[1][0].toUpperCase():"")};
   const rows=[];
   days.forEach(day=>{
    periods.forEach(p=>{
@@ -173,7 +173,7 @@ async function downloadTimetableVector(source,filename,mode){
      const item=found[0],config=item._config||{},sync=(config.synchronized_learning_areas||[]).find(g=>String(g.grade_level_id)===String(item.grade_level_id)&&Array.isArray(g.learning_area_ids)&&g.learning_area_ids.map(String).includes(String(item.learning_area_id))&&(!g.stream_ids?.length||g.stream_ids.map(String).includes(String(item.stream_id||""))));
      if(sync){
       const members=items.filter(x=>String(x.grade_level_id)===String(item.grade_level_id)&&String(x.learning_area_id)===String(item.learning_area_id)&&Number(x.weekday)===Number(day.value)&&Number(x.period)===Number(p.number)&&(!sync.stream_ids?.length||sync.stream_ids.map(String).includes(String(x.stream_id||""))));
-      const labels=[...new Set(members.map(x=>shortClass(x.class_label||x.grade_name||c.label)))];
+      const labels=[...new Set(members.map(x=>shortClass(classes.find(z=>String(z.key)===String(x._class_key||""))?.label||x.class_label||x.grade_name||c.label)))];
       const code=item.learning_area_code||item.catalogue_code||item.code||item.learning_area||"Learning area";
       row.push({content:String(code)+"\nSimultaneous Lessons\n"+(labels.length?labels.join(", "):classes.filter(x=>sync.stream_ids?.includes?.(x.stream_id)).map(x=>shortClass(x.label)).join(", ")),styles:{fontStyle:"bold"}});
      }else{
