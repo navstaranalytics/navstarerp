@@ -605,9 +605,11 @@ export async function onRequestPost({request,env}){
     try{
       const row=await env.DB.prepare("SELECT settings_json FROM school_settings WHERE school_id=?").bind(a.user.school_id).first();let settings={};try{settings=JSON.parse(row?.settings_json||"{}")}catch{}
       settings.senior_school_pathway_mode=mode;
-      await env.DB.prepare("INSERT INTO school_settings(school_id,settings_json,updated_at) VALUES(?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(school_id) DO UPDATE SET settings_json=excluded.settings_json,updated_at=excluded.updated_at").bind(a.user.school_id,JSON.stringify(settings)).run();
+      await env.DB.prepare("INSERT OR IGNORE INTO school_settings(school_id) VALUES(?)").bind(a.user.school_id).run();
+      const update=await env.DB.prepare("UPDATE school_settings SET settings_json=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE school_id=?").bind(JSON.stringify(settings),a.user.school_id).run();
+      if(!update.meta?.changes)throw new Error("No school settings row was updated.");
       const saved=await env.DB.prepare("SELECT settings_json FROM school_settings WHERE school_id=?").bind(a.user.school_id).first();let verified={};try{verified=JSON.parse(saved?.settings_json||"{}")}catch{}
-      if(verified.senior_school_pathway_mode!==mode)return json({ok:false,error:"The pathway setting could not be verified as saved."},500);
+      if(verified.senior_school_pathway_mode!==mode)return json({ok:false,error:"The pathway setting could not be verified as saved. Please try again."},500);
       await audit(env.DB,a.user,a.user.school_id,"school.settings.senior_pathway_updated","school_settings",mode);
       return json({ok:true,settings:{senior_school_pathway_mode:mode},message:"Senior School pathway arrangement saved successfully."});
     }catch(error){console.error("NAVSTAR school pathway settings save",error);return json({ok:false,error:"Senior School pathway arrangement could not be saved."},500)}
