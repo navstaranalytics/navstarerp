@@ -1114,30 +1114,25 @@ async function loadTimetableArchive(){
     if(!latestEntry){message("autoTimetableNotice","No saved whole-school timetable is available.",true);return}
     const scopeEntries=entries.filter(x=>String(x._year||"")===String(latestEntry._year||"")&&String(x._term||"")===String(latestEntry._term||""));
     if(!scopeEntries.length){message("autoTimetableNotice","No lessons were found for the latest saved academic year and term.",true);return}
-    const schedule=(latestEntry._config?.stage_schedules||{})["school-wide"]||{};
+    const configEntry=scopeEntries.find(x=>x._config)||latestEntry,schedule=(configEntry._config?.stage_schedules||{})["school-wide"]||{};
     const weekdayNames={1:"Monday",2:"Tuesday",3:"Wednesday",4:"Thursday",5:"Friday",6:"Saturday",7:"Sunday"};
-    const dayValues=(schedule.days||[...new Set(scopeEntries.map(x=>Number(x.weekday)))].sort((a,b)=>a-b)).map(Number).filter(n=>n>=1&&n<=7);
-    const count=Math.max(2,Math.min(20,Number(schedule.lessons_per_day)||Math.max(...scopeEntries.map(x=>Number(x.period)||0),2)));
-    const duration=Math.max(25,Number(schedule.period_minutes)||40);
-    const toMin=v=>{const [h,m]=String(v||"08:00").split(":").map(Number);return h*60+m};
-    const fmt=v=>String(Math.floor(v/60)%24).padStart(2,"0")+":"+String(v%60).padStart(2,"0");
-    let cursor=toMin(schedule.start_time||"08:00");const periods=[],breaks=[];
-    const breaksByAfter=new Map((schedule.breaks||[]).map(x=>[Number(x.after_period),x]));
+    const dayValues=(schedule.days||[1,2,3,4,5]).map(Number).filter(n=>n>=1&&n<=7);
+    const count=Math.max(1,Math.min(20,Number(schedule.lessons_per_day)||Math.max(...scopeEntries.map(x=>Number(x.period)||0),1)));
+    const duration=Math.max(25,Number(schedule.period_minutes)||40),toMin=v=>{const [h,m]=String(v||"08:00").split(":").map(Number);return h*60+m},fmt=v=>String(Math.floor(v/60)%24).padStart(2,"0")+":"+String(v%60).padStart(2,"0");
+    let cursor=toMin(schedule.start_time||"08:00");const periods=[],breaks=[],breaksByAfter=new Map((schedule.breaks||[]).map(x=>[Number(x.after_period),x]));
     for(let n=1;n<=count;n++){const start=fmt(cursor),end=fmt(cursor+duration);periods.push({number:n,start,end});cursor+=duration;const br=breaksByAfter.get(n);if(br){breaks.push({label:br.label||"BREAK",after_period:n,start:fmt(cursor),end:fmt(cursor+Number(br.duration_minutes||0))});cursor+=Number(br.duration_minutes||0)}}
-    const gradeName=id=>{const g=gradeRecords.find(x=>String(x.id)===String(id));return g?String(schoolGradeLabel(g)||g.stage_name||g.stage_code||"Class"):"Class"};
-    const streamName=id=>{const st=streamRecords.find(x=>String(x.id)===String(id));return st?String(st.name||st.stream_name||""):"";};
-    const classMap=new Map();
-    // Include every currently registered stream, even when its timetable has an empty slot.
-    gradeRecords.forEach(g=>{const related=streamRecords.filter(st=>String(st.grade_level_id||st.grade_id||"")===String(g.id)&&String(st.status||"active").toLowerCase()!=="inactive"&&Number(st.is_active??1)!==0);if(related.length){related.forEach(st=>{const key=String(g.id)+"|"+String(st.id);classMap.set(key,{key,label:gradeName(g.id)+(streamName(st.id)?" · "+streamName(st.id):""),grade_level_id:g.id,stream_id:st.id})})}else{const key=String(g.id)+"|";classMap.set(key,{key,label:gradeName(g.id),grade_level_id:g.id,stream_id:""})}});
-    scopeEntries.forEach(x=>{const key=String(x.grade_level_id||x.grade_name||"")+"|"+String(x.stream_id||"");if(!classMap.has(key)){const grade=gradeName(x.grade_level_id),stream=streamName(x.stream_id)||x.stream_name||"";classMap.set(key,{key,label:grade+(stream?" · "+stream:"")})}x._class_key=key});
-    const classes=[...classMap.values()].sort((a,b)=>a.label.localeCompare(b.label));
+    const activeGrades=gradeRecords.filter(g=>String(g.status||"active").toLowerCase()!=="inactive"&&Number(g.is_active??1)!==0),plannedKeys=new Set(scopeEntries.map(x=>String(x.grade_level_id||"")+"|"+String(x.stream_id||""))),classes=[];
+    activeGrades.forEach(g=>{
+     const gradeLabel=String(schoolGradeLabel(g)||g.stage_name||g.stage_code||"Class");
+     streamRecords.filter(st=>String(st.grade_level_id||st.grade_id||"")===String(g.id)&&String(st.status||"active").toLowerCase()!=="inactive"&&Number(st.is_active??1)!==0).forEach(st=>{const key=String(g.id)+"|"+String(st.id);if(plannedKeys.has(key))classes.push({key,label:gradeLabel+" "+String(st.name||st.stream_name||""),grade_label:gradeLabel,stream_label:String(st.name||st.stream_name||""),grade_level_id:g.id,stream_id:st.id})});
+    });
+    if(!classes.length){message("autoTimetableNotice","No active, registered class streams are included in the latest timetable plan.",true);return}
+    const classKeys=new Set(classes.map(c=>c.key));
+    scopeEntries.forEach(x=>{x._class_key=String(x.grade_level_id||"")+"|"+String(x.stream_id||"");x._stream_label=streamRecords.find(st=>String(st.id)===String(x.stream_id||""))?.name||x.stream_name||""});
     const yearLabel=yearById.get(String(latestEntry._year||""))?.name||latestEntry._year||"Academic year",termLabel=termById.get(String(latestEntry._term||""))?.name||(latestEntry._term?"Selected term":"All terms");
-    open.disabled=true;const oldLabel=open.textContent;open.textContent="Preparing PDF…";
-    try{
-     const pdfResult=await window.NavstarPDF.downloadTimetableVector({schoolName:$("schoolName")?.textContent||"School",academicYearLabel:yearLabel,termLabel,days:dayValues.map(value=>({value,label:weekdayNames[value]})),periods,breaks,classes,items:scopeEntries},"Navstar-whole-school-daily-timetable","whole-school");
-     message("autoTimetableNotice","Selectable PDF downloaded successfully: "+pdfResult.filename+" · one landscape A4 page.");
-    }
-    catch(error){message("autoTimetableNotice",error.message||"The whole-school PDF could not be prepared.",true)}
+    open.disabled=true;const oldLabel=open.textContent;open.textContent="Preparing master timetable…";
+    try{const pdfResult=await window.NavstarPDF.downloadTimetableVector({schoolName:$("schoolName")?.textContent||"School",academicYearLabel:yearLabel,termLabel,days:dayValues.map(value=>({value,label:weekdayNames[value]})),periods,breaks,classes,items:scopeEntries.filter(x=>classKeys.has(x._class_key))},"Navstar-master-timetable","whole-school");message("autoTimetableNotice","Master timetable downloaded successfully · one landscape A4 page.");}
+    catch(error){message("autoTimetableNotice",error.message||"The master timetable could not be prepared.",true)}
     finally{open.disabled=false;open.textContent=oldLabel}
     return;
    }
