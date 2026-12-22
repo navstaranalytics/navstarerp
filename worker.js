@@ -87,7 +87,16 @@ export default {
     if(legacyToClean[url.pathname]&&!url.pathname.startsWith("/api/"))return Response.redirect(new URL(legacyToClean[url.pathname]+url.search,url),301);
     const route=url.pathname;
     if (route.startsWith("/api/") && !["/api/auth/login","/api/auth/me","/api/auth/logout","/api/health","/api/setup-status","/api/setup-database","/api/school-registration"].includes(route)) {
-      const policySession = await getAuthenticatedSession(request, env);
+      let policySession;
+      try {
+        policySession = await getAuthenticatedSession(request, env);
+      } catch (error) {
+        if (route === "/api/timetable/generate") {
+          console.error("Timetable generation session-policy failure", error);
+          return Response.json({ok:false,error:"Navstar could not validate the session for timetable generation.",diagnostic:String(error?.message||error||"Unknown session error").slice(0,300)},{status:500,headers:{"Cache-Control":"no-store"}});
+        }
+        throw error;
+      }
       if (policySession && !policySession.is_super_admin) {
         const mode = policySession.access_mode || "full";
         const billingAllowed = ["/api/auth/me","/api/auth/logout","/api/school-workspace-summary","/api/terminology","/api/system-guide","/api/support","/api/payments/mpesa/stkpush","/api/payments/mpesa/soda","/api/school-subscription-preference"].includes(route) || /^\/api\/data\/(invoices|payments|subscriptions)$/.test(route);
