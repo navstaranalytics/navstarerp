@@ -38,14 +38,14 @@ export async function onRequestPost({request,env}){
   }
   const seen=new Set(),statements=[],problems=[],validMarks=[];
   const learnerIds=[...new Set(marks.map(m=>String(m?.learner_id||"").trim()).filter(Boolean))],enrollmentByLearner=new Map();
-  for(let offset=0;offset<learnerIds.length;offset+=100){
-   const chunk=learnerIds.slice(offset,offset+100);
+  for(let offset=0;offset<learnerIds.length;offset+=75){
+   const chunk=learnerIds.slice(offset,offset+75);
    const result=await env.DB.prepare("SELECT le.id AS enrollment_id,le.learner_id,l.pathway FROM learner_enrollments le JOIN learners l ON l.id=le.learner_id AND l.school_id=le.school_id WHERE le.school_id=? AND le.learner_id IN ("+chunk.map(()=>"?").join(",")+") AND le.academic_year_id=? AND le.grade_level_id=? AND (?='' OR le.stream_id=?) AND le.status='active' AND (?='' OR l.pathway=?)").bind(schoolId,...chunk,assessment.academic_year_id,assessment.grade_level_id,effectiveStream,effectiveStream,assessment.pathway||"",assessment.pathway||"").all();
    for(const row of result.results||[])enrollmentByLearner.set(String(row.learner_id),row);
   }
   const enrollmentIds=[...new Set([...enrollmentByLearner.values()].map(row=>String(row.enrollment_id)))],selectionByLearner=new Map();
-  for(let offset=0;offset<enrollmentIds.length;offset+=100){
-   const chunk=enrollmentIds.slice(offset,offset+100);
+  for(let offset=0;offset<enrollmentIds.length;offset+=75){
+   const chunk=enrollmentIds.slice(offset,offset+75);
    const selectionRows=await env.DB.prepare("SELECT enrollment_id,learner_id,status FROM learner_learning_areas WHERE school_id=? AND learning_area_id=? AND enrollment_id IN ("+chunk.map(()=>"?").join(",")+")").bind(schoolId,assessment.learning_area_id,...chunk).all();
    for(const row of selectionRows.results||[])if(["active","completed"].includes(String(row.status||"").toLowerCase()))selectionByLearner.set(String(row.learner_id),row);
   }
@@ -69,8 +69,8 @@ export async function onRequestPost({request,env}){
   statements.unshift(env.DB.prepare("UPDATE assessments SET max_score=? WHERE id=? AND school_id=?").bind(effectiveMax,assessmentId,schoolId));
   for(let offset=0;offset<statements.length;offset+=500)await env.DB.batch(statements.slice(offset,offset+500));
   let verified=0;
-  for(let offset=0;offset<validMarks.length;offset+=100){
-   const chunk=validMarks.slice(offset,offset+100),saved=await env.DB.prepare("SELECT COUNT(*) AS total FROM assessment_results WHERE school_id=? AND assessment_id=? AND learner_id IN ("+chunk.map(()=>"?").join(",")+")").bind(schoolId,assessmentId,...chunk.map(x=>x.learner_id)).first();
+  for(let offset=0;offset<validMarks.length;offset+=75){
+   const chunk=validMarks.slice(offset,offset+75),saved=await env.DB.prepare("SELECT COUNT(*) AS total FROM assessment_results WHERE school_id=? AND assessment_id=? AND learner_id IN ("+chunk.map(()=>"?").join(",")+")").bind(schoolId,assessmentId,...chunk.map(x=>x.learner_id)).first();
    verified+=Number(saved?.total||0);
   }
   if(verified!==validMarks.length)throw new Error("Not all accepted marks were verified after saving.");
