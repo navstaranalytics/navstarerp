@@ -679,12 +679,13 @@ $("downloadLearnerCsvTemplate").addEventListener("click",async()=>{
  const button=$("downloadLearnerCsvTemplate"),original=button.textContent;button.disabled=true;button.textContent="Preparing your school template…";
  try{
   const [years,grades,streams]=await Promise.all(["years","grades","streams"].map(x=>api("/api/data/"+x+"?schoolId="+encodeURIComponent(schoolId))));
-  const yearRows=years.records||[],gradeRows=(grades.records||[]).filter(x=>Number(x.is_active)!==0),streamRows=(streams.records||[]).filter(x=>String(x.status||"active").toLowerCase()==="active");
+  const yearRows=years.records||[],gradeRows=(grades.records||[]).filter(x=>Number(x.is_active)!==0),streamRows=(streams.records||[]).filter(x=>String(x.status||"active").toLowerCase()==="active"),scope=window.navstarBulkLearnerScope||{};
   if(!yearRows.length)throw new Error("Create an academic year before downloading the learner template.");
+  if(!scope.year||!scope.grade)throw new Error("Select the academic year, curriculum and class before downloading the learner template.");
   if(!gradeRows.length)throw new Error("No active classes are configured. Add or activate classes first.");
   const today=new Date(Date.now()+3*60*60*1000).toISOString().slice(0,10);
   const year=yearRows.find(x=>x.id===window.navstarCurrentAcademicYearId)||yearRows.find(x=>x.start_date<=today&&x.end_date>=today)||yearRows[0];
-  const scope=window.navstarBulkLearnerScope||{},headers=["first_name","middle_name","last_name","date_of_birth",...(scope.stream?[]:["stream"])];
+  const headers=["first_name","middle_name","last_name","date_of_birth",...(scope.stream?[]:["stream"])];
   const csvRows=[];
   csvRows.push(headers.map(()=> ""));
   const csv=[headers.join(","),...csvRows.map(row=>row.map(csvCell).join(","))].join("\r\n");
@@ -1939,11 +1940,11 @@ function printWorkloadReports(){
  async function openProfile(id){
   const l=state.learners.find(x=>x.id===id);if(!l)return;const e=currentEnrolment(l);
   let guardian={},attendance=[],results=[],docs=[];
-  const jobs=await Promise.allSettled([api("/api/learner-guardians?learner_id="+encodeURIComponent(id)),apiGet("attendance-records"),apiGet("assessment-results"),api("/api/documents?schoolId="+encodeURIComponent(schoolId))]);
+  const jobs=await Promise.allSettled([api("/api/learner-guardians?learner_id="+encodeURIComponent(id)),apiGet("attendance-records"),apiGet("assessment-results"),api("/api/documents?schoolId="+encodeURIComponent(schoolId)),apiGet("assessments")]);
   if(jobs[0].status==="fulfilled")guardian=jobs[0].value.guardian||{};
   if(jobs[1].status==="fulfilled")attendance=jobs[1].value.filter(x=>x.learner_id===id);try{state.attendanceSessions=await apiGet("attendance-sessions")}catch{}
   if(jobs[2].status==="fulfilled")results=jobs[2].value.filter(x=>x.learner_id===id);
-  if(jobs[3].status==="fulfilled")docs=(jobs[3].value.records||[]).filter(d=>String(d.title||"").includes(String(l.admission_number||"")));
+  if(jobs[3].status==="fulfilled")docs=(jobs[3].value.records||[]).filter(d=>String(d.title||"").includes(String(l.admission_number||"")));if(jobs[4].status==="fulfilled")state.assessments=jobs[4].value;
   document.getElementById("learnerProfileModal")?.remove();
   const modal=document.createElement("div");modal.id="learnerProfileModal";modal.style.cssText="position:fixed;inset:0;z-index:1100;background:#091a32a8;backdrop-filter:blur(5px);display:grid;place-items:center;padding:16px";
   const cards=(label,value)=>'<div class="field"><label>'+label+'</label><div>'+escv(value||"—")+'</div></div>';
