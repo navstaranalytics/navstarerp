@@ -667,23 +667,31 @@ export async function onRequestPost({request,env}){
     let body;try{body=await request.json()}catch{return json({ok:false,error:"Invalid teacher subject combination."},400)}
     const schoolId=a.user.is_super_admin?String(body.school_id||""):a.user.school_id,staffId=String(body.staff_id||""),isTeacher=Number(body.is_teacher)===1,subjects=Array.isArray(body.subjects)?body.subjects:[];
     if(!schoolId||!staffId||(!a.user.is_super_admin&&body.school_id&&body.school_id!==schoolId))return json({ok:false,error:"School and staff profile are required."},400);
-    const unique=new Map();for(const item of subjects){const curriculum=clean(item.curriculum),code=String(item.code||"").trim(),name=clean(item.name);if(curriculum&&code&&name)unique.set(curriculum+"|"+String(item.stage_code||"")+"|"+code.toLowerCase()+"|"+name.toLowerCase(),{curriculum,stage_code:String(item.stage_code||""),code,name})}
-    if(isTeacher&&unique.size<1)return json({ok:false,error:"Select at least one learning area in the teacher’s curriculum combination."},400);
-    if(!isTeacher)unique.clear();const desired=[...unique.values()];
-    try{
-      const staff=await env.DB.prepare("SELECT id FROM staff_profiles WHERE id=? AND school_id=?").bind(staffId,schoolId).first();
-      if(!staff)return json({ok:false,error:"Staff profile does not belong to this school."},404);
-      for(const item of desired){
-        const found=await env.DB.prepare("SELECT 1 AS found FROM learning_areas WHERE school_id=? AND curriculum=? AND is_active=1 AND lower(COALESCE(NULLIF(catalogue_code,''),NULLIF(code,''),name))=lower(?) AND lower(name)=lower(?) AND (?='' OR stage_code=?) LIMIT 1").bind(schoolId,item.curriculum,item.code,item.name,item.stage_code,item.stage_code).first();
-        if(!found)return json({ok:false,error:"Learning area "+item.name+" is no longer active in the school catalogue. Refresh and try again."},409);
-      }
-      const statements=[
-        env.DB.prepare("UPDATE staff_profiles SET is_teacher=? WHERE id=? AND school_id=?").bind(isTeacher?1:0,staffId,schoolId),
-        env.DB.prepare("UPDATE staff_learning_areas SET status='inactive' WHERE school_id=? AND staff_id=?").bind(schoolId,staffId)
-      ];
-      for(const item of desired)statements.push(env.DB.prepare("INSERT INTO staff_learning_areas(id,school_id,staff_id,curriculum,stage_code,learning_area_code,learning_area_name,status) VALUES(?,?,?,?,?,?,?,'active')").bind(id(),schoolId,staffId,item.curriculum,item.stage_code,item.code,item.name));
-      await env.DB.batch(statements);
-      const [verify,profile]=await Promise.all([
+     // The database unique key excludes stage_code and learning_area_name.
+     // One curriculum + learning-area code is one teacher combination across all stages.
+     const unique=new Map();for(const item of subjects){const curriculum=clean(item.curriculum),code=String(item.code||"").trim(),name=clean(item.name);if(curriculum&&code&&name){const key=curriculum+"|"+code.toLowerCase();if(!unique.has(key))unique.set(key,{curriculum,stage_code:"",code,name})}}
+     if(isTeacher&&unique.size<1)return json({ok:false,error:"Select at least one learning area in the teacher’s curriculum combination."},400);
+     if(!isTeacher)unique.clear();const desired=[...unique.values()];
+     try{
+       const staff=await env.DB.prepare("SELECT id FROM staff_profiles WHERE id=? AND school_id=?").bind(staffId,schoolId).first();
+       if(!staff)return json({ok:false,error:"Staff profile does not belong to this school."},404);
+       for(const item of desired){
+         const found=await env.DB.prepare("SELECT 1 AS found FROM learning_areas WHERE school_id=? AND curriculum=? AND is_active=1 AND lower(COALESCE(NULLIF(catalogue_code,''),NULLIF(code,''),name))=lower(?) AND lower(name)=lower(?) LIMIT 1").bind(schoolId,item.curriculum,item.code,item.name).first();
+         if(!found)return json({ok:false,error:"Learning area "+item.name+" is no longer active in the school catalogue. Refresh and try again."},409);
+       }
+       const existing=await env.DB.prepare("SELECT id,curriculum,learning_area_code FROM staff_learning_areas WHERE school_id=? AND staff_id=?").bind(schoolId,staffId).all();
+       const existingByKey=new Map((existing.results||[]).map(row=>[String(row.curriculum)+"|"+String(row.learning_area_code||"").toLowerCase(),row]));
+       const statements=[
+         env.DB.prepare("UPDATE staff_profiles SET is_teacher=? WHERE id=? AND school_id=?").bind(isTeacher?1:0,staffId,schoolId),
+         env.DB.prepare("UPDATE staff_learning_areas SET status='inactive' WHERE school_id=? AND staff_id=?").bind(schoolId,staffId)
+       ];
+       for(const item of desired){
+         const prior=existingByKey.get(item.curriculum+"|"+item.code.toLowerCase());
+         if(prior)statements.push(env.DB.prepare("UPDATE staff_learning_areas SET stage_code='',learning_area_name=?,status='active' WHERE id=? AND school_id=? AND staff_id=?").bind(item.name,prior.id,schoolId,staffId));
+         else statements.push(env.DB.prepare("INSERT INTO staff_learning_areas(id,school_id,staff_id,curriculum,stage_code,learning_area_code,learning_area_name,status) VALUES(?,?,?,?,?,?,?,'active')").bind(id(),schoolId,staffId,item.curriculum,"",item.code,item.name));
+       }
+       await env.DB.batch(statements);
+const [verify,profile]=await Promise.all([
         env.DB.prepare("SELECT COUNT(*) AS total FROM staff_learning_areas WHERE school_id=? AND staff_id=? AND status='active'").bind(schoolId,staffId).first(),
         env.DB.prepare("SELECT is_teacher FROM staff_profiles WHERE id=? AND school_id=?").bind(staffId,schoolId).first()
       ]);
