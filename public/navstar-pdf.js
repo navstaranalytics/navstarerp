@@ -47,7 +47,7 @@ async function downloadLandscape(options){
 async function downloadTimetable(options){
  const o=options||{},days=o.days||[],periods=o.periods||[],breaks=o.breaks||[],items=o.items||[];
  const popup=o.popup||null;
- const title=String(o.title||"Weekly Timetable"),school=String(o.schoolName||""),teacherName=String(o.teacherName||o.staffName||"").trim(),heading=String(o.heading||(teacherName?"TEACHER "+teacherName.toLocaleUpperCase():"WEEKLY CLASS TIMETABLE")).toLocaleUpperCase();
+ const title=String(o.title||"Weekly Timetable"),school=String(o.schoolName||"").toLocaleUpperCase(),teacherName=String(o.teacherName||o.staffName||"").trim(),heading=String(o.heading||(teacherName?"TEACHER "+teacherName.toLocaleUpperCase():"WEEKLY CLASS TIMETABLE")).toLocaleUpperCase();
  const rawClassLabel=String(o.classLabel||o.classStream||o.className||title),classLabel=o.teacherTimetable?rawClassLabel:compactTimetableClassLabel(rawClassLabel);
  const dayLabel=d=>String(d.label||d.name||"");
  const cols=[],breaksByPeriod=new Map();
@@ -150,7 +150,7 @@ async function downloadTimetableVector(source,filename,mode){
  await registerTimetableFonts(doc);
  const pages=mode==="whole-school"?(popup?[popup.__navstarWholeSchoolData].filter(Boolean):[source].filter(Boolean)):(popup?(popup.__navstarTimetablePages||[]):(Array.isArray(source)?source:(source?.pages||[source]).filter(Boolean)));
  if(!pages.length)throw new Error("No timetable data was found for the PDF export.");
- const header=(school,sub,heading,footer,pn,total,subSize=14)=>{doc.setFont("Tinos","bold");doc.setTextColor(...navy);doc.setFontSize(21);doc.text(String(school||"School"),W/2,14,{align:"center",maxWidth:W-2*M});doc.setFontSize(subSize);doc.text(String(sub||""),W/2,21,{align:"center",maxWidth:W-2*M});doc.setFontSize(18);doc.text(String(heading||"TIMETABLE").toUpperCase(),W/2,29,{align:"center",maxWidth:W-2*M});doc.setDrawColor(...navy);doc.setLineWidth(.9);doc.line(M,34,W-M,34);doc.setFont("Tinos","normal");doc.setFontSize(8);doc.setTextColor(...muted);doc.text(String(footer||"Navstar Analytics"),M,H-5);doc.text("Page "+pn+" of "+total,W-M,H-5,{align:"right"})};
+ const header=(school,sub,heading,footer,pn,total,subSize=14)=>{doc.setFont("Tinos","bold");doc.setTextColor(...navy);doc.setFontSize(21);doc.text(String(school||"School").toLocaleUpperCase(),W/2,14,{align:"center",maxWidth:W-2*M});doc.setFontSize(subSize);doc.text(String(sub||""),W/2,21,{align:"center",maxWidth:W-2*M});doc.setFontSize(18);doc.text(String(heading||"TIMETABLE").toUpperCase(),W/2,29,{align:"center",maxWidth:W-2*M});doc.setDrawColor(...navy);doc.setLineWidth(.9);doc.line(M,34,W-M,34);doc.setFont("Tinos","normal");doc.setFontSize(8);doc.setTextColor(...muted);doc.text(String(footer||"Navstar Analytics"),M,H-5);doc.text("Page "+pn+" of "+total,W-M,H-5,{align:"right"})};
  if(mode==="whole-school"){
   const o=pages[0],days=o.days||[],periods=o.periods||[],breaks=o.breaks||[],classes=o.classes||[],items=o.items||[],bm=new Map();
   breaks.forEach(b=>{const n=Number(b.after_period)||0;if(!bm.has(n))bm.set(n,[]);bm.get(n).push(b)});
