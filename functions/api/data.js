@@ -668,24 +668,29 @@ export async function onRequestPost({request,env}){
     const schoolId=a.user.is_super_admin?String(body.school_id||""):a.user.school_id,staffId=String(body.staff_id||""),isTeacher=Number(body.is_teacher)===1,subjects=Array.isArray(body.subjects)?body.subjects:[];
     if(!schoolId||!staffId||(!a.user.is_super_admin&&body.school_id&&body.school_id!==schoolId))return json({ok:false,error:"School and staff profile are required."},400);
     const unique=new Map();for(const item of subjects){const curriculum=clean(item.curriculum),code=String(item.code||"").trim(),name=clean(item.name);if(curriculum&&code&&name)unique.set(curriculum+"|"+String(item.stage_code||"")+"|"+code.toLowerCase()+"|"+name.toLowerCase(),{curriculum,stage_code:String(item.stage_code||""),code,name})}
-    if(isTeacher&&unique.size<1)return json({ok:false,error:"Select at least one subject in the teacher’s teaching combination."},400);
-    if(!isTeacher)unique.clear();const desiredCount=unique.size;
+    if(isTeacher&&unique.size<1)return json({ok:false,error:"Select at least one learning area in the teacher’s curriculum combination."},400);
+    if(!isTeacher)unique.clear();const desired=[...unique.values()];
     try{
       const staff=await env.DB.prepare("SELECT id FROM staff_profiles WHERE id=? AND school_id=?").bind(staffId,schoolId).first();
       if(!staff)return json({ok:false,error:"Staff profile does not belong to this school."},404);
-      for(const item of unique.values()){
+      for(const item of desired){
         const found=await env.DB.prepare("SELECT 1 AS found FROM learning_areas WHERE school_id=? AND curriculum=? AND is_active=1 AND lower(COALESCE(NULLIF(catalogue_code,''),NULLIF(code,''),name))=lower(?) AND lower(name)=lower(?) AND (?='' OR stage_code=?) LIMIT 1").bind(schoolId,item.curriculum,item.code,item.name,item.stage_code,item.stage_code).first();
-        if(!found)return json({ok:false,error:"Subject "+item.name+" is no longer active in the school catalogue. Refresh and try again."},409);
+        if(!found)return json({ok:false,error:"Learning area "+item.name+" is no longer active in the school catalogue. Refresh and try again."},409);
       }
-      const current=await env.DB.prepare("SELECT * FROM staff_learning_areas WHERE school_id=? AND staff_id=?").bind(schoolId,staffId).all(),existing=new Map((current.results||[]).map(x=>[x.curriculum+"|"+String(x.stage_code||"")+"|"+String(x.learning_area_code).toLowerCase()+"|"+String(x.learning_area_name||"").toLowerCase(),x])),statements=[env.DB.prepare("UPDATE staff_profiles SET is_teacher=? WHERE id=? AND school_id=?").bind(isTeacher?1:0,staffId,schoolId)];
-      for(const [key,row] of existing){const wanted=unique.get(key);statements.push(env.DB.prepare("UPDATE staff_learning_areas SET status=?,learning_area_name=?,stage_code=? WHERE id=? AND school_id=?").bind(wanted?"active":"inactive",wanted?.name||row.learning_area_name,wanted?.stage_code||row.stage_code||"",row.id,schoolId));unique.delete(key)}
-      for(const item of unique.values())statements.push(env.DB.prepare("INSERT INTO staff_learning_areas(id,school_id,staff_id,curriculum,stage_code,learning_area_code,learning_area_name,status) VALUES(?,?,?,?,?,?,?, 'active')").bind(id(),schoolId,staffId,item.curriculum,item.stage_code,item.code,item.name));
+      const statements=[
+        env.DB.prepare("UPDATE staff_profiles SET is_teacher=? WHERE id=? AND school_id=?").bind(isTeacher?1:0,staffId,schoolId),
+        env.DB.prepare("UPDATE staff_learning_areas SET status='inactive' WHERE school_id=? AND staff_id=?").bind(schoolId,staffId)
+      ];
+      for(const item of desired)statements.push(env.DB.prepare("INSERT INTO staff_learning_areas(id,school_id,staff_id,curriculum,stage_code,learning_area_code,learning_area_name,status) VALUES(?,?,?,?,?,?,?,'active')").bind(id(),schoolId,staffId,item.curriculum,item.stage_code,item.code,item.name));
       await env.DB.batch(statements);
-      const verify=await env.DB.prepare("SELECT COUNT(*) AS total FROM staff_learning_areas WHERE school_id=? AND staff_id=? AND status='active'").bind(schoolId,staffId).first(),profile=await env.DB.prepare("SELECT is_teacher FROM staff_profiles WHERE id=? AND school_id=?").bind(staffId,schoolId).first();
-      if(Number(profile?.is_teacher)!==(isTeacher?1:0)||Number(verify?.total)!==desiredCount)throw new Error("Teacher subject-combination verification failed.");
+      const [verify,profile]=await Promise.all([
+        env.DB.prepare("SELECT COUNT(*) AS total FROM staff_learning_areas WHERE school_id=? AND staff_id=? AND status='active'").bind(schoolId,staffId).first(),
+        env.DB.prepare("SELECT is_teacher FROM staff_profiles WHERE id=? AND school_id=?").bind(staffId,schoolId).first()
+      ]);
+      if(Number(profile?.is_teacher)!==(isTeacher?1:0)||Number(verify?.total)!==desired.length)throw new Error("Teacher subject-combination verification failed: expected "+desired.length+" active learning areas, found "+Number(verify?.total||0)+".");
       await audit(env.DB,a.user,schoolId,"teacher.subject_combination_updated","staff_profiles",staffId);
       return json({ok:true,is_teacher:isTeacher?1:0,subjectCount:Number(verify?.total||0),message:isTeacher?"Teacher profile and subject combination saved.":"Teaching profile disabled."});
-    }catch(error){console.error("NAVSTAR teacher subject combination update",error);return json({ok:false,error:"Teacher profile and subject combination could not be saved and verified."},500)}
+    }catch(error){console.error("NAVSTAR teacher subject combination update",error);return json({ok:false,error:"Teacher profile and subject combination could not be saved and verified. "+(error?.message||"Check the school learning-area catalogue and retry.")},500)}
   }
   if(pathParts.slice(-2).join("/") === "learning-areas/bulk"){
     if(!allowed(a.user,permissionFor("learning-areas",true)))return json({ok:false,error:"Your role does not have permission to manage learning areas."},403);
