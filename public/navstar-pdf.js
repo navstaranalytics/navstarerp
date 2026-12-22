@@ -61,8 +61,9 @@ async function downloadTimetable(options){
  const isScienceLearningArea=item=>{
   const name=String(item.learning_area_name||item.learning_area||item.subject_name||"").trim().toLowerCase();
   const code=String(item.learning_area_code||item.catalogue_code||item.code||"").trim().toUpperCase().replace(/[^A-Z0-9]/g,"");
-  if(/social sciences?|computer science/.test(name))return false;
-  return /\\b(biology|chemistry|physics|integrated science|general science|agricultural science|science)\\b/.test(name)||/^(BIO|BIOLOGY|CHEM|CHEMISTRY|PHY|PHYSICS|SCI|INTSCI|INTEGRATEDSCIENCE|GENSCI|GENERALSCIENCE|AGRSCI|AGRICULTURALSCIENCE)$/.test(code);
+  const department=String(item.department||item.department_name||item.learning_area_department||"").trim().toLowerCase();
+  if(/language|humanities|social sciences?|computer science/.test(department+" "+name))return false;
+  return /\\b(biology|chemistry|physics|integrated science|general science|agricultural science|science)\\b/.test(name)||/science/.test(department)||/^(BIO|BIOLOGY|CHEM|CHEMISTRY|PHY|PHYSICS|SCI|INTSCI|INTEGRATEDSCIENCE|GENSCI|GENERALSCIENCE|AGRSCI|AGRICULTURALSCIENCE)$/.test(code);
  };
  const sessionParts=(left,right,leftPart,rightPart)=>{
   if(!left.length||left.length!==right.length)return false;
