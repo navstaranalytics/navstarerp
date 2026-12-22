@@ -76,7 +76,7 @@ const data={
 const areas=document.getElementById('areas');
 function showStage(stage){document.querySelectorAll('[data-stage]').forEach(b=>b.classList.toggle('active',b.dataset.stage===stage));const d=data[stage];document.getElementById('stageTitle').textContent=d.title;document.getElementById('stageDesc').textContent=d.desc;areas.innerHTML=d.areas.map(a=>'<div class="area"><span class="check">✓</span><span><b>'+a+'</b><small>Template learning area · review before activation</small></span></div>').join('')}
 document.querySelectorAll('[data-stage]').forEach(b=>b.addEventListener('click',()=>showStage(b.dataset.stage)));
-document.querySelectorAll('[data-path]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[data-path]').forEach(x=>x.classList.toggle('active',x===b));document.getElementById('pathNote').textContent='Selected pathway: '+b.dataset.path+'. Only learning areas mapped to this pathway should be offered to the learner.'}));
+document.querySelectorAll('[data-path]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[data-path]').forEach(x=>x.classList.toggle('active',x===b));document.getElementById('pathNote').textContent='Selected pathway: '+b.dataset.path+'. Only learning areas mapped to this pathway should be offered to the student.'}));
 showStage('Pre-primary');
 </script>
 </body></html>
