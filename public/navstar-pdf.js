@@ -162,7 +162,7 @@ async function downloadTimetableVector(source,filename,mode){
   const o=pages[0],days=o.days||[],periods=o.periods||[],breaks=o.breaks||[],classes=o.classes||[],items=o.items||[],breaksByAfter=new Map();
   breaks.forEach(br=>{const n=Number(br.after_period)||0;if(!breaksByAfter.has(n))breaksByAfter.set(n,[]);breaksByAfter.get(n).push(br)});
   const timeline=[];(breaksByAfter.get(0)||[]).forEach(br=>timeline.push({break:br}));periods.forEach(p=>{timeline.push({period:p});(breaksByAfter.get(Number(p.number))||[]).forEach(br=>timeline.push({break:br}))});
-  const shortClassStream=c=>{const source=[c.stage_code,c.grade_code,c.grade_label,c.grade_name,c.class_name].filter(Boolean).join(" "),grade=source.match(/(?:Form|F|Grade|G)\s*(\d+)/i)||source.match(/\b(\d{1,2})\b/),base=grade?"f"+(grade[1]||grade[2]):"f",stream=String(c.stream_label||c.stream_name||"").trim(),direction=stream.match(/north|south|east|west/i),suffix=direction?direction[0][0].toLowerCase():stream.replace(/[^A-Za-z]/g,"").slice(0,1).toLowerCase();return base+suffix};
+  const shortClassStream=c=>{const source=[c.stage_code,c.grade_code,c.grade_label,c.grade_name,c.class_name].filter(Boolean).join(" "),grade=source.match(/(?:Form|F|Grade|G)\s*(\d+)/i)||source.match(/\b(\d{1,2})\b/),base=grade?"F"+(grade[1]||grade[2]):"F",stream=String(c.stream_label||c.stream_name||"").trim(),direction=stream.match(/north|south|east|west/i),suffix=direction?direction[0][0].toUpperCase():stream.replace(/[^A-Za-z]/g,"").slice(0,1).toUpperCase();return base+suffix};
   const baseFont=Math.max(6,Math.min(11,11-classes.length*.045-timeline.length*.12));
   days.forEach((day,dayIndex)=>{
    if(dayIndex>0)doc.addPage("a4","landscape");
