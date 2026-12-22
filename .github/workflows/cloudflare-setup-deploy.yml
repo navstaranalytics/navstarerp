@@ -22,7 +22,7 @@ permissions:
 
 concurrency:
   group: navstar-cloudflare-production
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   setup-and-deploy:
