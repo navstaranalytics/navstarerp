@@ -1101,7 +1101,7 @@ async function loadTimetableArchive(){
    const mode=view.value,gradeId=grade.value;grade.disabled=mode!=="class";teacher.disabled=mode!=="teacher";stream.disabled=mode!=="class"||!gradeId;
    const options=streamsFor(gradeId),prior=stream.value;stream.innerHTML='<option value="">All streams in selected class</option>'+options.map(x=>'<option value="'+escAttr(x.id)+'">'+esc(x.name)+'</option>').join("");if(options.some(x=>String(x.id)===String(prior)))stream.value=prior;
    if(mode==="school")summary.textContent="Download every class and stream timetable together in one numbered, paginated PDF.";
-   else if(mode==="whole-school")summary.textContent="One landscape A4 page per teaching day, with classes and streams as columns.";
+   else if(mode==="whole-school")summary.textContent="One landscape A4 page for the whole week, with weekdays down the first column and every enabled class / stream across the page.";
    else if(mode==="class")summary.textContent=gradeId?(classes.find(x=>String(x.id)===String(gradeId))?.name||"Selected class")+" · "+(stream.value?(options.find(x=>String(x.id)===String(stream.value))?.name||"Selected stream"):"All streams"):"Choose a class.";
    else summary.textContent=teacher.value?(teacher.options[teacher.selectedIndex]?.text||"Selected teacher"):"Choose a teacher.";
   };
@@ -1124,16 +1124,18 @@ async function loadTimetableArchive(){
     let cursor=toMin(schedule.start_time||"08:00");const periods=[],breaks=[];
     const breaksByAfter=new Map((schedule.breaks||[]).map(x=>[Number(x.after_period),x]));
     for(let n=1;n<=count;n++){const start=fmt(cursor),end=fmt(cursor+duration);periods.push({number:n,start,end});cursor+=duration;const br=breaksByAfter.get(n);if(br){breaks.push({label:br.label||"BREAK",after_period:n,start:fmt(cursor),end:fmt(cursor+Number(br.duration_minutes||0))});cursor+=Number(br.duration_minutes||0)}}
-    const gradeName=id=>{const g=gradeRecords.find(x=>String(x.id)===String(id));return g?String(g.stage_name||g.stage_code||"Class"):"Class"};
+    const gradeName=id=>{const g=gradeRecords.find(x=>String(x.id)===String(id));return g?String(schoolGradeLabel(g)||g.stage_name||g.stage_code||"Class"):"Class"};
     const streamName=id=>{const st=streamRecords.find(x=>String(x.id)===String(id));return st?String(st.name||st.stream_name||""):"";};
     const classMap=new Map();
+    // Include every currently registered stream, even when its timetable has an empty slot.
+    gradeRecords.forEach(g=>{const related=streamRecords.filter(st=>String(st.grade_level_id||st.grade_id||"")===String(g.id));if(related.length){related.forEach(st=>{const key=String(g.id)+"|"+String(st.id);classMap.set(key,{key,label:gradeName(g.id)+(streamName(st.id)?" · "+streamName(st.id):""),grade_level_id:g.id,stream_id:st.id})})}else{const key=String(g.id)+"|";classMap.set(key,{key,label:gradeName(g.id),grade_level_id:g.id,stream_id:""})}});
     scopeEntries.forEach(x=>{const key=String(x.grade_level_id||x.grade_name||"")+"|"+String(x.stream_id||"");if(!classMap.has(key)){const grade=gradeName(x.grade_level_id),stream=streamName(x.stream_id)||x.stream_name||"";classMap.set(key,{key,label:grade+(stream?" · "+stream:"")})}x._class_key=key});
     const classes=[...classMap.values()].sort((a,b)=>a.label.localeCompare(b.label));
     const yearLabel=yearById.get(String(latestEntry._year||""))?.name||latestEntry._year||"Academic year",termLabel=termById.get(String(latestEntry._term||""))?.name||(latestEntry._term?"Selected term":"All terms");
     open.disabled=true;const oldLabel=open.textContent;open.textContent="Preparing PDF…";
     try{
      const pdfResult=await window.NavstarPDF.downloadTimetableVector({schoolName:$("schoolName")?.textContent||"School",academicYearLabel:yearLabel,termLabel,days:dayValues.map(value=>({value,label:weekdayNames[value]})),periods,breaks,classes,items:scopeEntries},"Navstar-whole-school-daily-timetable","whole-school");
-     message("autoTimetableNotice","Selectable PDF downloaded successfully: "+pdfResult.filename+" · "+pdfResult.pages+" landscape A4 pages.");
+     message("autoTimetableNotice","Selectable PDF downloaded successfully: "+pdfResult.filename+" · one landscape A4 page.");
     }
     catch(error){message("autoTimetableNotice",error.message||"The whole-school PDF could not be prepared.",true)}
     finally{open.disabled=false;open.textContent=oldLabel}
