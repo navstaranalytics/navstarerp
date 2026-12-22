@@ -118,11 +118,20 @@ export async function onRequestPost({request,env}){
   const savedPreferenceRow=await env.DB.prepare("SELECT config_json FROM timetable_generation_preferences WHERE school_id=? AND profile_key=?").bind(schoolId,"school-wide").first();let savedTimetablePreferences={};try{savedTimetablePreferences=JSON.parse(savedPreferenceRow?.config_json||"{}")}catch{}/* Persisted Simultaneous Lessons are authoritative at generation time, so the latest saved tab settings are always applied even if the planner page was open before they changed. */const configuredSynchronizedAreas=Array.isArray(savedTimetablePreferences.synchronized_learning_areas)?savedTimetablePreferences.synchronized_learning_areas:(Array.isArray(b.synchronized_learning_areas)?b.synchronized_learning_areas:[]);const synchronizedLearningAreas=configuredSynchronizedAreas.map(group=>({grade_level_id:String(group?.grade_level_id||""),learning_area_ids:[...new Set((Array.isArray(group?.learning_area_ids)?group.learning_area_ids:[]).map(String).filter(Boolean))],stream_ids:[...new Set((Array.isArray(group?.stream_ids)?group.stream_ids:[]).map(String).filter(Boolean))]})).filter(group=>group.grade_level_id&&group.learning_area_ids.length&&grades.some(grade=>String(grade.id)===group.grade_level_id));
   const synchronizedAreaKeys=new Set(synchronizedLearningAreas.flatMap(group=>group.learning_area_ids.map(areaId=>group.grade_level_id+"|"+areaId)));
   for(const group of synchronizedLearningAreas){const validStreams=new Set((streamsByGrade.get(group.grade_level_id)||[]).map(stream=>String(stream.id)));if(group.stream_ids.some(streamId=>!validStreams.has(streamId)))return json({ok:false,error:"A simultaneous lesson setting refers to a stream that is no longer active in this class. Refresh the settings and try again."},400);}
+  const isScienceLearningArea=area=>{
+   const name=String(area?.name||area?.learning_area||area?.learning_area_name||area?.subject_name||"").trim().toLowerCase();
+   const code=String(area?.code||area?.learning_area_code||area?.catalogue_code||"").trim().toUpperCase().replace(/[^A-Z0-9]/g,"");
+   const department=String(area?.department||area?.department_name||area?.learning_area_department||"").trim().toLowerCase();
+   if(/language|humanities|social sciences?|computer science/.test(department+" "+name))return false;
+   return /science/.test(department)||/^(BIO|BIOLOGY|CHEM|CHEMISTRY|PHY|PHYSICS|SCI|INTSCI|INTEGRATEDSCIENCE|GENSCI|GENERALSCIENCE|AGRSCI|AGRICULTURALSCIENCE)$/.test(code)||/\\b(biology|chemistry|physics|integrated science|general science|agricultural science)\\b/.test(name);
+  };
   for(const group of synchronizedLearningAreas){
    const grade=grades.find(item=>String(item.id)===group.grade_level_id);
    if(!grade)return json({ok:false,error:"A synchronous learning-area setting refers to a class outside this timetable generation. Refresh the settings and try again."},400);
    const validIds=new Set(allAreas.filter(area=>String(area.curriculum||"").trim().toLowerCase()===String(grade.curriculum||"").trim().toLowerCase()&&String(area.stage_code||"").trim().toLowerCase()===String(grade.stage_code||"").trim().toLowerCase()).map(area=>String(area.id)));
    if(group.learning_area_ids.some(areaId=>!validIds.has(areaId)))return json({ok:false,error:"A synchronous learning-area setting contains an area that is not offered in the selected class. Refresh the class settings and try again."},400);
+   const selectedAreas=allAreas.filter(area=>group.learning_area_ids.includes(String(area.id)));
+   if(selectedAreas.some(area=>!isScienceLearningArea(area)))return json({ok:false,error:"Only Science Department learning areas may be configured for simultaneous lessons. Languages such as Kiswahili and English must be scheduled separately for each stream."},400);
   }
   if(!combinedClassTimetable){
    const gradeIds=[...new Set(allocations.filter(x=>!x.stream_id).map(x=>x.grade_level_id))];
