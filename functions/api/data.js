@@ -589,7 +589,7 @@ export async function onRequestPost({request,env}){
       for(const item of selected){
         const curriculum=clean(item.curriculum),level=String(item.level||"").trim(),code=String(item.code||"").trim().toUpperCase(),name=clean(item.name),pathway=clean(item.pathway)||null,mandatory=Number(item.mandatory)===1?1:0;
         if(!curriculum||!level||!code||!name)continue;
-        const approved=master.some(x=>String(x.curriculum||"").toLowerCase()===curriculum.toLowerCase()&&String(x.level||"").toLowerCase()===level.toLowerCase()&&String(x.code||"").toLowerCase()===code.toLowerCase()&&String(x.pathway||"")===String(pathway||""));
+        const approved=master.some(x=>{let paths=x.pathways??x.pathway??[];if(typeof paths==="string"){try{const parsed=JSON.parse(paths);paths=Array.isArray(parsed)?parsed:[paths]}catch{paths=paths?[paths]:[]}}paths=(Array.isArray(paths)?paths:[paths]).map(v=>String(v||"").trim().toLowerCase());return String(x.curriculum||"").toLowerCase()===curriculum.toLowerCase()&&String(x.level||"").toLowerCase()===level.toLowerCase()&&String(x.code||"").toLowerCase()===code.toLowerCase()&&(!pathway?paths.length===0:paths.includes(String(pathway).toLowerCase()))});
         if(!approved)return json({ok:false,error:"One or more selected learning areas are not in the approved Super Admin catalogue. Refresh and try again."},409);
         const targets=gradeRows.filter(g=>String(g.curriculum||"").toLowerCase()===curriculum.toLowerCase()&&String(g.stage_code||"").toLowerCase()===level.toLowerCase());
         for(const grade of targets){
