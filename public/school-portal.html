@@ -1048,7 +1048,7 @@ async function saveApprovedMarksCsv(){
  if(!accepted.length){notice.textContent="No valid marks are ready to save. Correct the highlighted rows first.";return}
  button.disabled=true;button.textContent="Saving approved marks…";
  try{const a=assessmentRows.find(x=>x.id===$("assessmentSelect").value),result=await api("/api/assessment-marks/bulk",{method:"POST",body:JSON.stringify({school_id:schoolId,assessment_id:a.id,max_score:max,stream_id:$("markingStreamFilter").value==="__ALL__"?"":$("markingStreamFilter").value||a.stream_id||"",marks:accepted.map(x=>({learner_id:x.learner.id,score:x.score,grade:x.grade}))})});a.max_score=max;
- const rejected=marksCsvPreview.filter(x=>x.error);notice.textContent=(result.message||accepted.length+" marks saved.")+(rejected.length?" "+rejected.length+" row(s) held back: "+rejected.map(x=>(x.admission_number||"Row")+": "+x.error).join(" · "):"");
+ const rejected=[...marksCsvPreview.filter(x=>x.error),...(result.problems||[]).map(x=>({admission_number:x.learner_id||("Row "+x.row),error:x.error}))];notice.textContent=(result.message||accepted.length+" marks saved.")+(rejected.length?" "+rejected.length+" row(s) held back: "+rejected.map(x=>(x.admission_number||"Row")+": "+x.error).join(" · "):"");
  marksCsvPreview=[];await refreshAssessmentResults();$("assessmentSelect").value=a.id;await loadAssessmentRegister(a.id,$("markingStreamFilter").value==="__ALL__"?"":$("markingStreamFilter").value);$("marksUploadPreview").innerHTML="";
  }catch(error){notice.textContent=error.message||"The approved marks could not be saved.";button.disabled=false;button.textContent="Retry saving approved marks"}
 }
