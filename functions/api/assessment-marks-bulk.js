@@ -37,12 +37,18 @@ export async function onRequestPost({request,env}){
    if(!allocation)return json({ok:false,error:"This examination is outside your allocated learning area and stream."},403);
   }
   const seen=new Set(),statements=[],problems=[],validMarks=[];
-  const learnerIds=[...new Set(marks.map(m=>String(m?.learner_id||"").trim()).filter(Boolean))];
-  const eligibleRows=learnerIds.length?await env.DB.prepare("SELECT le.id AS enrollment_id,le.learner_id,l.pathway,la.learning_area_id FROM learner_enrollments le JOIN learners l ON l.id=le.learner_id AND l.school_id=le.school_id JOIN learning_areas la ON la.id=? AND la.school_id=le.school_id WHERE le.school_id=? AND le.learner_id IN ("+learnerIds.map(()=>"?").join(",")+") AND le.academic_year_id=? AND le.grade_level_id=? AND (?='' OR le.stream_id=?) AND le.status='active' AND (?='' OR l.pathway=?)").bind(assessment.learning_area_id,schoolId,...learnerIds,assessment.academic_year_id,assessment.grade_level_id,effectiveStream,effectiveStream,assessment.pathway||"",assessment.pathway||"").all():{results:[]};
-  const enrollmentByLearner=new Map((eligibleRows.results||[]).map(row=>[String(row.learner_id),row]));
-  const enrollmentIds=[...new Set((eligibleRows.results||[]).map(row=>String(row.enrollment_id)))];
-  const selectionRows=enrollmentIds.length?await env.DB.prepare("SELECT enrollment_id,learner_id,status FROM learner_learning_areas WHERE school_id=? AND learning_area_id=? AND enrollment_id IN ("+enrollmentIds.map(()=>"?").join(",")+")").bind(schoolId,assessment.learning_area_id,...enrollmentIds).all():{results:[]};
-  const selectionByLearner=new Map((selectionRows.results||[]).filter(row=>["active","completed"].includes(String(row.status||"").toLowerCase())).map(row=>[String(row.learner_id),row]));
+  const learnerIds=[...new Set(marks.map(m=>String(m?.learner_id||"").trim()).filter(Boolean))],enrollmentByLearner=new Map();
+  for(let offset=0;offset<learnerIds.length;offset+=100){
+   const chunk=learnerIds.slice(offset,offset+100);
+   const result=await env.DB.prepare("SELECT le.id AS enrollment_id,le.learner_id,l.pathway FROM learner_enrollments le JOIN learners l ON l.id=le.learner_id AND l.school_id=le.school_id WHERE le.school_id=? AND le.learner_id IN ("+chunk.map(()=>"?").join(",")+") AND le.academic_year_id=? AND le.grade_level_id=? AND (?='' OR le.stream_id=?) AND le.status='active' AND (?='' OR l.pathway=?)").bind(schoolId,...chunk,assessment.academic_year_id,assessment.grade_level_id,effectiveStream,effectiveStream,assessment.pathway||"",assessment.pathway||"").all();
+   for(const row of result.results||[])enrollmentByLearner.set(String(row.learner_id),row);
+  }
+  const enrollmentIds=[...new Set([...enrollmentByLearner.values()].map(row=>String(row.enrollment_id)))],selectionByLearner=new Map();
+  for(let offset=0;offset<enrollmentIds.length;offset+=100){
+   const chunk=enrollmentIds.slice(offset,offset+100);
+   const selectionRows=await env.DB.prepare("SELECT enrollment_id,learner_id,status FROM learner_learning_areas WHERE school_id=? AND learning_area_id=? AND enrollment_id IN ("+chunk.map(()=>"?").join(",")+")").bind(schoolId,assessment.learning_area_id,...chunk).all();
+   for(const row of selectionRows.results||[])if(["active","completed"].includes(String(row.status||"").toLowerCase()))selectionByLearner.set(String(row.learner_id),row);
+  }
   const areaEligibility=await env.DB.prepare("SELECT is_mandatory,subject_type FROM learning_areas WHERE id=? AND school_id=?").bind(assessment.learning_area_id,schoolId).first();
   for(let index=0;index<marks.length;index++){
    const mark=marks[index],rowNumber=index+2,learnerId=String(mark.learner_id||"").trim();
@@ -62,8 +68,12 @@ export async function onRequestPost({request,env}){
   if(!validMarks.length)return json({ok:false,saved:0,failed:problems.length,problems,error:"No marks were safe to save. Correct the rejected rows and upload again."},422);
   statements.unshift(env.DB.prepare("UPDATE assessments SET max_score=? WHERE id=? AND school_id=?").bind(effectiveMax,assessmentId,schoolId));
   for(let offset=0;offset<statements.length;offset+=500)await env.DB.batch(statements.slice(offset,offset+500));
-  const saved=await env.DB.prepare("SELECT COUNT(*) AS total FROM assessment_results WHERE school_id=? AND assessment_id=? AND learner_id IN ("+validMarks.map(()=>"?").join(",")+")").bind(schoolId,assessmentId,...validMarks.map(x=>x.learner_id)).first();
-  if(Number(saved?.total||0)!==validMarks.length)throw new Error("Not all accepted marks were verified after saving.");
+  let verified=0;
+  for(let offset=0;offset<validMarks.length;offset+=100){
+   const chunk=validMarks.slice(offset,offset+100),saved=await env.DB.prepare("SELECT COUNT(*) AS total FROM assessment_results WHERE school_id=? AND assessment_id=? AND learner_id IN ("+chunk.map(()=>"?").join(",")+")").bind(schoolId,assessmentId,...chunk.map(x=>x.learner_id)).first();
+   verified+=Number(saved?.total||0);
+  }
+  if(verified!==validMarks.length)throw new Error("Not all accepted marks were verified after saving.");
   try{await env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,school_id,action,resource_type,resource_id,outcome,details_json) VALUES(?,?,?,?,?,?,'success',?)").bind(crypto.randomUUID(),user.id,schoolId,"assessment.marks.bulk_saved","assessment",assessmentId,JSON.stringify({count:validMarks.length,rejected:problems.length,grade_level_id:assessment.grade_level_id,stream_id:assessment.stream_id,learning_area_id:assessment.learning_area_id})).run()}catch(error){console.warn("Bulk mark audit failed",String(error?.message||error))}
   return json({ok:true,saved:validMarks.length,failed:problems.length,problems,message:validMarks.length+" learner mark(s) saved and verified for "+assessment.stage_name+" · "+assessment.stream_name+" · "+assessment.learning_area_name+"."+(problems.length?" "+problems.length+" row(s) were held back for correction.":"")});
  }catch(error){console.error("NAVSTAR bulk assessment marks",error);return json({ok:false,error:String(error?.message||"Marks could not be uploaded and verified.")},500)}
