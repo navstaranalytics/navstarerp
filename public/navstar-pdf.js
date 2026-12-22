@@ -160,25 +160,27 @@ async function downloadTimetableVector(source,filename,mode){
  const header=(school,sub,heading,footer,pn,total,subSize=14)=>{doc.setFont("Tinos","bold");doc.setTextColor(...navy);doc.setFontSize(21);doc.text(String(school||"School").toLocaleUpperCase(),W/2,14,{align:"center",maxWidth:W-2*M});doc.setFontSize(subSize);doc.text(String(sub||""),W/2,21,{align:"center",maxWidth:W-2*M});doc.setFontSize(18);doc.text(String(heading||"TIMETABLE").toUpperCase(),W/2,29,{align:"center",maxWidth:W-2*M});doc.setDrawColor(...navy);doc.setLineWidth(.9);doc.line(M,34,W-M,34);doc.setFont("Tinos","normal");doc.setFontSize(8);doc.setTextColor(...muted);doc.text(String(footer||"Navstar Analytics"),M,H-5);doc.text("Page "+pn+" of "+total,W-M,H-5,{align:"right"})};
  if(mode==="whole-school"){
   const o=pages[0],days=o.days||[],periods=o.periods||[],breaks=o.breaks||[],classes=o.classes||[],items=o.items||[],breaksByAfter=new Map();
-  breaks.forEach(b=>{const n=Number(b.after_period)||0;if(!breaksByAfter.has(n))breaksByAfter.set(n,[]);breaksByAfter.get(n).push(b)});
-  const rows=[];
-  days.forEach(day=>classes.forEach((c,index)=>{
-   const row=[{content:index===0?String(day.label||day.name||"").toUpperCase():"",styles:{fontStyle:"bold",textColor:navy,halign:"center"}},{content:String(c.grade_label||c.grade_name||c.label||"Class")+(c.stream_label?"\n"+c.stream_label:""),styles:{fontStyle:"bold",textColor:navy,halign:"center"}}];
-   periods.forEach(p=>{
-    const found=items.filter(x=>Number(x.weekday)===Number(day.value)&&Number(x.period)===Number(p.number)&&String(x._class_key||"")===String(c.key));
-    if(!found.length){row.push("—");return}
-    row.push(found.map(x=>{
-     const config=x._config||{},sync=(config.synchronized_learning_areas||[]).find(g=>String(g.grade_level_id)===String(x.grade_level_id)&&Array.isArray(g.learning_area_ids)&&g.learning_area_ids.map(String).includes(String(x.learning_area_id))&&(!g.stream_ids?.length||g.stream_ids.map(String).includes(String(x.stream_id||""))));
-     if(sync){const members=items.filter(y=>String(y.grade_level_id)===String(x.grade_level_id)&&String(y.learning_area_id)===String(x.learning_area_id)&&Number(y.weekday)===Number(day.value)&&Number(y.period)===Number(p.number)&&(!sync.stream_ids?.length||sync.stream_ids.map(String).includes(String(y.stream_id||""))));const names=[...new Set(members.map(y=>y._stream_label||y.stream_name).filter(Boolean))];return [x.learning_area_code||x.code||x.learning_area||"Learning area","Simultaneous",names.join(", ")].filter(Boolean).join("\n")}
-     return [x.learning_area_code||x.code||x.learning_area||"Learning area",x.teacher_code||x.teacher||x.teacher_name||""].filter(Boolean).join("\n");
-    }).join("\n"));
+  breaks.forEach(br=>{const n=Number(br.after_period)||0;if(!breaksByAfter.has(n))breaksByAfter.set(n,[]);breaksByAfter.get(n).push(br)});
+  const periodHeaders=periods.map(p=>({content:"P"+String(p.number)+"\n"+String(p.start||"")+"-"+String(p.end||"")+(breaksByAfter.has(Number(p.number))?"\n"+breaksByAfter.get(Number(p.number)).map(br=>String(br.label||br.type||"BREAK").toUpperCase()).join("/"):""),styles:{fontStyle:"bold",halign:"center"}}));
+  const baseFont=Math.max(4,Math.min(7,7.2-classes.length*.035-periods.length*.08));
+  days.forEach((day,dayIndex)=>{
+   if(dayIndex>0)doc.addPage("a4","landscape");
+   header(o.schoolName,(o.termLabel||"")+" · "+(o.academicYearLabel||""),"MASTER TIMETABLE · "+String(day.label||day.name||"DAY").toUpperCase(),"Navstar Analytics · Active planned classes and streams",dayIndex+1,days.length,10);
+   const rows=classes.map(c=>{
+    const row=[{content:String(c.grade_label||c.grade_name||c.label||"Class")+(c.stream_label?"\n"+c.stream_label:""),styles:{fontStyle:"bold",textColor:navy,halign:"center"}}];
+    periods.forEach(p=>{
+     const found=items.filter(x=>Number(x.weekday)===Number(day.value)&&Number(x.period)===Number(p.number)&&String(x._class_key||"")===String(c.key));
+     if(!found.length){row.push("—");return}
+     row.push(found.map(x=>{
+      const config=x._config||{},sync=(config.synchronized_learning_areas||[]).find(g=>String(g.grade_level_id)===String(x.grade_level_id)&&Array.isArray(g.learning_area_ids)&&g.learning_area_ids.map(String).includes(String(x.learning_area_id))&&(!g.stream_ids?.length||g.stream_ids.map(String).includes(String(x.stream_id||""))));
+      if(sync){const members=items.filter(y=>String(y.grade_level_id)===String(x.grade_level_id)&&String(y.learning_area_id)===String(x.learning_area_id)&&Number(y.weekday)===Number(day.value)&&Number(y.period)===Number(p.number)&&(!sync.stream_ids?.length||sync.stream_ids.map(String).includes(String(y.stream_id||""))));const names=[...new Set(members.map(y=>y._stream_label||y.stream_name).filter(Boolean))];return [x.learning_area_code||x.code||x.learning_area||"Learning area","Simultaneous",names.join(", ")].filter(Boolean).join("\n")}
+      return [x.learning_area_code||x.code||x.learning_area||"Learning area",x.teacher_code||x.teacher||x.teacher_name||""].filter(Boolean).join("\n");
+     }).join("\n"));
+    });
+    return row;
    });
-   rows.push(row);
-  }));
-  const totalRows=Math.max(1,rows.length),baseFont=Math.max(3.4,Math.min(7,7.1-classes.length*.035-totalRows*.008-periods.length*.08));
-  const periodHeaders=periods.map(p=>({content:"P"+String(p.number)+"\n"+String(p.start||"")+"-"+String(p.end||"")+(breaksByAfter.has(Number(p.number))?"\n"+breaksByAfter.get(Number(p.number)).map(b=>String(b.label||b.type||"BREAK").toUpperCase()).join("/"):""),styles:{fontStyle:"bold",halign:"center"}}));
-  header(o.schoolName,(o.termLabel||"")+" · "+(o.academicYearLabel||""),"MASTER TIMETABLE","Navstar Analytics · Active planned classes and streams",1,1,10);
-  doc.autoTable({startY:37,head:[[{content:"DAY",styles:{halign:"center"}},{content:"CLASS / STREAM",styles:{halign:"center"}},...periodHeaders]],body:rows,theme:"grid",margin:{left:M,right:M,top:37,bottom:9},tableWidth:W-2*M,pageBreak:"avoid",rowPageBreak:"avoid",showHead:"firstPage",styles:{font:"Tinos",fontSize:baseFont,cellPadding:.55,overflow:"linebreak",valign:"middle",halign:"center",textColor:ink,lineColor:[165,178,194],lineWidth:.18,minCellHeight:Math.max(2.2,Math.min(7,(H-48)/totalRows))},headStyles:{fillColor:navy,textColor:[255,255,255],fontStyle:"bold",fontSize:Math.max(4,Math.min(7,baseFont+.5)),cellPadding:.8},columnStyles:{0:{cellWidth:14,fontStyle:"bold"},1:{cellWidth:27,fontStyle:"bold"}},didParseCell:data=>{if(data.section==="body"&&data.column.index===0){data.cell.styles.fillColor=[235,241,249];data.cell.styles.fontStyle="bold"}if(data.section==="body"&&data.column.index>=2&&String(data.cell.raw||"").includes("Simultaneous"))data.cell.styles.fontStyle="bold"}});
+   doc.autoTable({startY:39,head:[[{content:"CLASS / STREAM",styles:{halign:"center"}},...periodHeaders]],body:rows,theme:"grid",margin:{left:M,right:M,top:39,bottom:9},tableWidth:W-2*M,pageBreak:"avoid",rowPageBreak:"avoid",showHead:"firstPage",styles:{font:"Tinos",fontSize:baseFont,cellPadding:.65,overflow:"linebreak",valign:"middle",halign:"center",textColor:ink,lineColor:[165,178,194],lineWidth:.18,minCellHeight:Math.max(5,Math.min(13,(H-51)/Math.max(1,classes.length)))},headStyles:{fillColor:navy,textColor:[255,255,255],fontStyle:"bold",fontSize:Math.max(4.5,Math.min(7.5,baseFont+.6)),cellPadding:1},columnStyles:{0:{cellWidth:35,fontStyle:"bold"}},didParseCell:data=>{if(data.section==="body"&&data.column.index===0)data.cell.styles.fillColor=[235,241,249];if(data.section==="body"&&data.column.index>=1&&String(data.cell.raw||"").includes("Simultaneous"))data.cell.styles.fontStyle="bold"}});
+  });
 
  }else{
   pages.forEach((o,idx)=>{if(idx)doc.addPage("a4","landscape");const days=o.days||[],periods=o.periods||[],breaks=o.breaks||[],items=o.items||[],cols=[],bm=new Map();breaks.forEach(b=>{const n=Number(b.after_period)||0;if(!bm.has(n))bm.set(n,[]);bm.get(n).push(b)});(bm.get(0)||[]).forEach(b=>cols.push({b}));periods.forEach(p=>{cols.push({p});(bm.get(Number(p.number))||[]).forEach(b=>cols.push({b}))});
