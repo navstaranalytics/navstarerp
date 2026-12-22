@@ -220,8 +220,8 @@ export async function onRequestPost({request,env}){
   let searchNodes=0;
   // Bound synchronous backtracking so large school timetables cannot exhaust
   // the Cloudflare Worker CPU budget and return an opaque 1101/empty response.
-  const searchLimit=Math.max(1500,Math.min(12000,bundles.length*35));
-  const searchDeadline=Date.now()+7000;
+  const searchLimit=Math.max(180,Math.min(900,bundles.length*5));
+  const searchDeadline=Date.now()+2500;
   const candidateSlots=bundle=>{
    const dailySlots=slotCache.get(scheduleProfileFor(bundle.members[0].allocation));let candidates=[];
    for(const slot of dailySlots){
@@ -252,7 +252,7 @@ export async function onRequestPost({request,env}){
   };
   const placeAll=remaining=>{
    if(!remaining.length)return true;
-   if(++searchNodes>searchLimit||(searchNodes%64===0&&Date.now()>searchDeadline))return false;
+   if(++searchNodes>searchLimit||(searchNodes%16===0&&Date.now()>searchDeadline))return false;
    let selectedIndex=-1,selectedOptions=null;
    for(let i=0;i<remaining.length;i++){
     const options=candidateSlots(remaining[i]);
@@ -324,7 +324,7 @@ export async function onRequestPost({request,env}){
     const row=allocation&&capacityByClass.get(String(allocation.grade_level_id)+":"+String(allocation.stream_id||""));
     if(row)row.unplacedLessonPeriods+=Number(item.lessonPeriods)||1;
    }
-   return json({ok:false,generated:0,unplaced:unplaced.length,capacityDiagnostics:[...capacityByClass.values()].map(row=>({...row,remainingPeriods:row.availablePeriodsPerWeek-row.expectedLessonPeriods})),details:unplaced.slice(0,30),capacityNote:"Expected lesson periods are summed across learning areas. Optional learning-area blocks configured to run simultaneously can share a timetable slot, so compare the per-area details as well as the totals. A double lesson uses two periods.",error:"Navstar could not place every required lesson. No timetable entries were saved. Review the class-by-class capacity report and the unplaced learning areas below."},409);
+   return json({ok:false,generated:0,unplaced:unplaced.length,capacityDiagnostics:[...capacityByClass.values()].map(row=>({...row,remainingPeriods:row.availablePeriodsPerWeek-row.expectedLessonPeriods})),details:unplaced.slice(0,30),capacityNote:"Expected lesson periods are summed across learning areas. Optional learning-area blocks configured to run simultaneously can share a timetable slot, so compare the per-area details as well as the totals. A double lesson uses two periods.",error:"Navstar could not place every required lesson within the safe generation limit. No timetable entries were saved. Review the class-by-class capacity report and the unplaced learning areas below, then reduce conflicts or generate one class at a time."},409);
   }
   const runId=id(),config={generation_scope:generationScope,target_grade_level_id:targetGradeId||null,combined_class_timetable:combinedClassTimetable,parallel_subject_groups:parallelGroups,synchronized_learning_areas:synchronizedLearningAreas,weekly_requirements:"from_learning_areas",stage_schedules:stageSchedules};
   const snapshot=planned.map(x=>({grade_level_id:x.grade_level_id,grade_name:x.grade_name,stream_id:x.stream_id||null,stream_name:x.stream_name||"All streams",schedule_profile:scheduleProfileFor(x),period:x.period,learning_area_id:x.learning_area_id,learning_area:x.area_name,staff_id:x.staff_id,teacher:x.teacher_name||x.user_id||x.staff_id||"Unassigned",teacher_code:x.staff_number||(x.staff_id?("T"+String([...new Set(allocations.map(z=>z.staff_id).filter(Boolean))].indexOf(x.staff_id)+1).padStart(2,"0")):""),lesson_session_id:x.lesson_session_id,lesson_length:x.lesson_length||1,lesson_part:x.lesson_part||1,weekday:x.weekday,start_time:x.start_time,end_time:x.end_time,room:x.room||""}));
