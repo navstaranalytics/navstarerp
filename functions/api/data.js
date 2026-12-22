@@ -486,7 +486,7 @@ export async function onRequestGet({request,env}){
         if(ids.length>500)return json({ok:false,error:"A learner directory filter may contain at most 500 IDs."},400);
         if(ids.length){sql+=" AND id IN ("+ids.map(()=>"?").join(",")+")";learnerArgs.push(...ids);}
       }
-      sql+=teacherFilter(name,a.user)+" ORDER BY rowid DESC LIMIT 1000";
+      sql+=teacherFilter(name,a.user)+" ORDER BY rowid DESC LIMIT "+Math.max(1,Math.min(5000,Number(url.searchParams.get("limit")||5000)||5000));
       const rows=await env.DB.prepare(sql).bind(...learnerArgs).all();
       return json({ok:true,records:rows.results||[]});
     }
@@ -532,7 +532,7 @@ export async function onRequestGet({request,env}){
       // or being reconfigured; historical offerings remain visible and manageable.
     }
     if(cfg.scope)sql+=teacherFilter(name,a.user);
-    if(["report-cards","learners","enrollments","assessment-results","learner-learning-areas"].includes(name)){const defaultLimit=name==="report-cards"?2000:5000,requestedLimit=Number(url.searchParams.get("limit")||String(defaultLimit)),recordLimit=Number.isFinite(requestedLimit)?Math.max(1,Math.min(5000,Math.floor(requestedLimit))):defaultLimit;sql+=" ORDER BY rowid DESC LIMIT "+recordLimit;}else sql+=(name==="audit"?" ORDER BY created_at DESC LIMIT 500":" ORDER BY rowid DESC LIMIT 1000");
+    if(["report-cards","learners","enrollments","assessment-results","learner-learning-areas","attendance-records"].includes(name)){const defaultLimit=name==="report-cards"?2000:5000,requestedLimit=Number(url.searchParams.get("limit")||String(defaultLimit)),recordLimit=Number.isFinite(requestedLimit)?Math.max(1,Math.min(5000,Math.floor(requestedLimit))):defaultLimit;sql+=" ORDER BY rowid DESC LIMIT "+recordLimit;}else sql+=(name==="audit"?" ORDER BY created_at DESC LIMIT 500":" ORDER BY rowid DESC LIMIT 1000");
     const statement=env.DB.prepare(sql);
     const rows=cfg.scope?await statement.bind(...queryArgs).all():await statement.all();
     if(name==="attendance-sessions"){
