@@ -155,6 +155,15 @@ export async function syncSchoolLearningAreas(db,schoolId,curriculum,levels){
   if(found){found.code=code;found.name=name;found.pathway=pathwayValue;found.type=mandatory?"mandatory":"optional";found.mandatory=mandatory;}
   else rows.push({stage:item.level,code,name,pathway:pathwayValue,type:mandatory?"mandatory":"optional",mandatory});
  }
+ // Collapse duplicate template entries for the same stage and learning-area code.
+ // A single catalogue record can belong to several pathways; do not create one DB row per pathway.
+ const uniqueRows=new Map();
+ for(const row of rows){const key=String(row.stage||"")+"|"+String(row.code||"").toUpperCase();const prior=uniqueRows.get(key);if(!prior){uniqueRows.set(key,row);continue}
+  let paths=[];for(const value of [prior.pathway,row.pathway]){if(!value)continue;try{const parsed=JSON.parse(value);paths.push(...(Array.isArray(parsed)?parsed:[parsed]))}catch{paths.push(value)}}
+  paths=[...new Set(paths.filter(Boolean))];prior.pathway=paths.length?JSON.stringify(paths):null;
+  if(row.mandatory){prior.mandatory=1;prior.type="mandatory"}
+ }
+ rows.splice(0,rows.length,...uniqueRows.values());
  const wanted=new Set(rows.map(x=>x.stage));
  // Do not deactivate other curriculum rows; a school may offer CBE and 8-4-4 concurrently.
  const existing=await db.prepare("SELECT id,stage_code,code,name,catalogue_code,school_customized FROM learning_areas WHERE school_id=? AND curriculum=?").bind(schoolId,curriculum).all();
