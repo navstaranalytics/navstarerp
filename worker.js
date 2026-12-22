@@ -221,8 +221,13 @@ export default {
       return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST" } });
     }
     if (route === "/api/timetable/generate") {
-      if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
-      return timetableGeneratePost({ request, env });
+      if (request.method !== "POST") return Response.json({ok:false,error:"Method not allowed."},{status:405,headers:{"Allow":"POST","Cache-Control":"no-store"}});
+      try {
+        return await timetableGeneratePost({ request, env });
+      } catch (error) {
+        console.error("Timetable generation route failure", error);
+        return Response.json({ok:false,error:"Timetable generation encountered a server error. No successful timetable generation was confirmed.",diagnostic:String(error?.message||error||"Unknown server error").slice(0,300)},{status:500,headers:{"Cache-Control":"no-store"}});
+      }
     }
     if (route === "/api/bulk-learner-learning-areas") { if(request.method!=="POST")return new Response("Method not allowed",{status:405,headers:{Allow:"POST"}});return bulkLearnerAreasPost({request,env}); }
     if (route === "/api/bulk-import/enrollments") {
