@@ -46,7 +46,7 @@ export async function onRequestPost({request,env}){
  if(missing.length)return json({ok:false,error:"Missing required columns: "+missing.join(", ")},400);
  let years,grades,streams,existing,areas;
  try{
-  [years,grades,streams,existing]=await Promise.all([
+  [years,grades,streams,existing,areas]=await Promise.all([
    env.DB.prepare("SELECT id,name FROM academic_years WHERE school_id=?").bind(schoolId).all(),
    env.DB.prepare("SELECT id,stage_name,stage_code,curriculum,school_level FROM grade_levels WHERE school_id=? AND is_active=1").bind(schoolId).all(),
    env.DB.prepare("SELECT id,grade_level_id,name FROM streams WHERE school_id=? AND status='active'").bind(schoolId).all(),
