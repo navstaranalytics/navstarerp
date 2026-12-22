@@ -1135,7 +1135,7 @@ async function loadTimetableArchive(){
      const pdfResult=await window.NavstarPDF.downloadTimetableVector({schoolName:$("schoolName")?.textContent||"School",academicYearLabel:yearLabel,termLabel,days:dayValues.map(value=>({value,label:weekdayNames[value]})),periods,breaks,classes,items:scopeEntries},"Navstar-whole-school-daily-timetable","whole-school");
      message("autoTimetableNotice","Selectable PDF downloaded successfully: "+pdfResult.filename+" · "+pdfResult.pages+" landscape A4 pages.");
     }
-    catch(error){if(!previewWindow.closed)previewWindow.close();message("autoTimetableNotice",error.message||"The whole-school PDF could not be prepared.",true)}
+    catch(error){message("autoTimetableNotice",error.message||"The whole-school PDF could not be prepared.",true)}
     finally{open.disabled=false;open.textContent=oldLabel}
     return;
    }
