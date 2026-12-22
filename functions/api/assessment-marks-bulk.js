@@ -36,19 +36,27 @@ export async function onRequestPost({request,env}){
    const allocation=await env.DB.prepare("SELECT 1 FROM teacher_allocations WHERE school_id=? AND staff_id=? AND academic_year_id=? AND (term_id IS NULL OR term_id IS ?) AND grade_level_id=? AND (stream_id IS NULL OR stream_id=?) AND learning_area_id=? AND (pathway IS NULL OR pathway IS ?) LIMIT 1").bind(schoolId,staff.id,assessment.academic_year_id,assessment.term_id||null,assessment.grade_level_id,effectiveStream,assessment.learning_area_id,assessment.pathway||null).first();
    if(!allocation)return json({ok:false,error:"This examination is outside your allocated learning area and stream."},403);
   }
-  const seen=new Set(),statements=[env.DB.prepare("UPDATE assessments SET max_score=? WHERE id=? AND school_id=?").bind(effectiveMax,assessmentId,schoolId)];
-  for(const mark of marks){
-   const learnerId=String(mark.learner_id||"").trim();if(!learnerId||seen.has(learnerId))return json({ok:false,error:"Every learner must appear only once in an upload, with a valid learner ID."},400);seen.add(learnerId);
+  const seen=new Set(),statements=[],problems=[],validMarks=[];
+  for(let index=0;index<marks.length;index++){
+   const mark=marks[index],rowNumber=index+2,learnerId=String(mark.learner_id||"").trim();
+   const reject=error=>problems.push({row:rowNumber,learner_id:learnerId||null,error});
+   if(!learnerId){reject("Learner ID is missing.");continue}
+   if(seen.has(learnerId)){reject("Duplicate learner row in this upload; only the first valid row is considered.");continue}
    const score=mark.score===null||mark.score===undefined||String(mark.score).trim()===""?null:Number(mark.score),flag=String(mark.grade||mark.mark_flag||"").trim().toUpperCase(),feedback=String(mark.feedback||"").trim().slice(0,1000);
-   if(score!==null&&(!Number.isFinite(score)||score<0||score>effectiveMax||!Number.isInteger(score)))return json({ok:false,error:"A mark is outside the allowed range of 0 to "+Number(assessment.max_score||100)+"."},400);
-   if(score===null&&!["X","Y"].includes(flag))return json({ok:false,error:"Each row needs a numeric mark or X (Absent) / Y (Yet to be assessed)."},400);
-   const problem=await eligible(env.DB,schoolId,assessment,learnerId,effectiveStream);if(problem)return json({ok:false,error:problem+" (learner "+learnerId+")."},400);
+   if(score!==null&&(!Number.isFinite(score)||score<0||score>effectiveMax||!Number.isInteger(score))){reject("Mark must be a whole number from 0 to "+effectiveMax+".");continue}
+   if(score===null&&!["X","Y"].includes(flag)){reject("Enter a numeric mark or X (Absent) / Y (Yet to be assessed).");continue}
+   const problem=await eligible(env.DB,schoolId,assessment,learnerId,effectiveStream);
+   if(problem){reject(problem);continue}
+   seen.add(learnerId);
+   validMarks.push({learner_id:learnerId,score,grade:score===null?flag:null,feedback});
    statements.push(env.DB.prepare("INSERT INTO assessment_results(id,school_id,assessment_id,learner_id,score,grade,feedback,status,entered_by,updated_at) VALUES(?,?,?,?,?,?,?,'submitted',?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(assessment_id,learner_id) DO UPDATE SET score=excluded.score,grade=excluded.grade,feedback=excluded.feedback,status='submitted',entered_by=excluded.entered_by,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(crypto.randomUUID(),schoolId,assessmentId,learnerId,score,score===null?flag:null,feedback,user.id));
   }
+  if(!validMarks.length)return json({ok:false,saved:0,failed:problems.length,problems,error:"No marks were safe to save. Correct the rejected rows and upload again."},422);
+  statements.unshift(env.DB.prepare("UPDATE assessments SET max_score=? WHERE id=? AND school_id=?").bind(effectiveMax,assessmentId,schoolId));
   for(let offset=0;offset<statements.length;offset+=500)await env.DB.batch(statements.slice(offset,offset+500));
-  const saved=await env.DB.prepare("SELECT COUNT(*) AS total FROM assessment_results WHERE school_id=? AND assessment_id=? AND learner_id IN ("+marks.map(()=>"?").join(",")+")").bind(schoolId,assessmentId,...marks.map(x=>String(x.learner_id))).first();
-  if(Number(saved?.total||0)!==marks.length)throw new Error("Not all uploaded marks were verified after saving.");
-  try{await env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,school_id,action,resource_type,resource_id,outcome,details_json) VALUES(?,?,?,?,?,?,'success',?)").bind(crypto.randomUUID(),user.id,schoolId,"assessment.marks.bulk_saved","assessment",assessmentId,JSON.stringify({count:marks.length,grade_level_id:assessment.grade_level_id,stream_id:assessment.stream_id,learning_area_id:assessment.learning_area_id})).run()}catch(error){console.warn("Bulk mark audit failed",String(error?.message||error))}
-  return json({ok:true,saved:marks.length,message:marks.length+" learner mark(s) uploaded and verified for "+assessment.stage_name+" · "+assessment.stream_name+" · "+assessment.learning_area_name+"."});
+  const saved=await env.DB.prepare("SELECT COUNT(*) AS total FROM assessment_results WHERE school_id=? AND assessment_id=? AND learner_id IN ("+validMarks.map(()=>"?").join(",")+")").bind(schoolId,assessmentId,...validMarks.map(x=>x.learner_id)).first();
+  if(Number(saved?.total||0)!==validMarks.length)throw new Error("Not all accepted marks were verified after saving.");
+  try{await env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,school_id,action,resource_type,resource_id,outcome,details_json) VALUES(?,?,?,?,?,?,'success',?)").bind(crypto.randomUUID(),user.id,schoolId,"assessment.marks.bulk_saved","assessment",assessmentId,JSON.stringify({count:validMarks.length,rejected:problems.length,grade_level_id:assessment.grade_level_id,stream_id:assessment.stream_id,learning_area_id:assessment.learning_area_id})).run()}catch(error){console.warn("Bulk mark audit failed",String(error?.message||error))}
+  return json({ok:true,saved:validMarks.length,failed:problems.length,problems,message:validMarks.length+" learner mark(s) saved and verified for "+assessment.stage_name+" · "+assessment.stream_name+" · "+assessment.learning_area_name+"."+(problems.length?" "+problems.length+" row(s) were held back for correction.":"")});
  }catch(error){console.error("NAVSTAR bulk assessment marks",error);return json({ok:false,error:String(error?.message||"Marks could not be uploaded and verified.")},500)}
 }
