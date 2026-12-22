@@ -161,25 +161,25 @@ async function downloadTimetableVector(source,filename,mode){
  if(mode==="whole-school"){
   const o=pages[0],days=o.days||[],periods=o.periods||[],breaks=o.breaks||[],classes=o.classes||[],items=o.items||[],breaksByAfter=new Map();
   breaks.forEach(br=>{const n=Number(br.after_period)||0;if(!breaksByAfter.has(n))breaksByAfter.set(n,[]);breaksByAfter.get(n).push(br)});
-  const periodHeaders=periods.map(p=>({content:"P"+String(p.number)+"\n"+String(p.start||"")+"-"+String(p.end||"")+(breaksByAfter.has(Number(p.number))?"\n"+breaksByAfter.get(Number(p.number)).map(br=>String(br.label||br.type||"BREAK").toUpperCase()).join("/"):""),styles:{fontStyle:"bold",halign:"center"}}));
-  const baseFont=Math.max(4,Math.min(7,7.2-classes.length*.035-periods.length*.08));
+  const timeline=[];(breaksByAfter.get(0)||[]).forEach(br=>timeline.push({break:br}));periods.forEach(p=>{timeline.push({period:p});(breaksByAfter.get(Number(p.number))||[]).forEach(br=>timeline.push({break:br}))});
+  const shortClassStream=c=>{const grade=String(c.stage_code||c.grade_code||c.grade_label||c.grade_name||"").match(/(Form|F|Grade|G)\\s*(\\d+)/i);const base=grade?(/^(Form|F)$/i.test(grade[1])?"F":"G")+grade[2]:String(c.grade_label||c.grade_name||"C").replace(/[^A-Za-z0-9]/g,"").slice(0,3).toUpperCase();const stream=String(c.stream_label||"").trim(),direction=stream.match(/north|south|east|west/i),suffix=direction?direction[0][0].toUpperCase():stream.replace(/[^A-Za-z]/g,"").slice(0,1).toUpperCase();return base+suffix};
+  const baseFont=Math.max(6,Math.min(11,11-classes.length*.045-timeline.length*.12));
   days.forEach((day,dayIndex)=>{
    if(dayIndex>0)doc.addPage("a4","landscape");
-   header(o.schoolName,(o.termLabel||"")+" · "+(o.academicYearLabel||""),"MASTER TIMETABLE · "+String(day.label||day.name||"DAY").toUpperCase(),"Navstar Analytics · Active planned classes and streams",dayIndex+1,days.length,10);
+   header(o.schoolName,(o.termLabel||"")+" · "+(o.academicYearLabel||""),String(day.label||day.name||"DAY").toUpperCase(),"Navstar Analytics · Active planned classes and streams",dayIndex+1,days.length,10);
    const rows=classes.map(c=>{
-    const row=[{content:String(c.grade_label||c.grade_name||c.label||"Class")+(c.stream_label?"\n"+c.stream_label:""),styles:{fontStyle:"bold",textColor:navy,halign:"center"}}];
-    periods.forEach(p=>{
-     const found=items.filter(x=>Number(x.weekday)===Number(day.value)&&Number(x.period)===Number(p.number)&&String(x._class_key||"")===String(c.key));
+    const row=[{content:shortClassStream(c),styles:{fontStyle:"bold",textColor:navy,halign:"center"}}];
+    timeline.forEach(slot=>{
+     if(slot.break){const br=slot.break,label=String(br.label||br.type||"BREAK").toUpperCase(),mins=Number(br.duration_minutes||0);row.push({content:Array.from(label).join("\n")+(mins?"\n"+mins+" MIN":""),styles:{fontStyle:"bold",fontSize:Math.max(5,baseFont-1),fillColor:[239,242,247],textColor:ink}});return}
+     const p=slot.period,found=items.filter(x=>Number(x.weekday)===Number(day.value)&&Number(x.period)===Number(p.number)&&String(x._class_key||"")===String(c.key));
      if(!found.length){row.push("—");return}
-     row.push(found.map(x=>{
-      const config=x._config||{},sync=(config.synchronized_learning_areas||[]).find(g=>String(g.grade_level_id)===String(x.grade_level_id)&&Array.isArray(g.learning_area_ids)&&g.learning_area_ids.map(String).includes(String(x.learning_area_id))&&(!g.stream_ids?.length||g.stream_ids.map(String).includes(String(x.stream_id||""))));
-      if(sync){const members=items.filter(y=>String(y.grade_level_id)===String(x.grade_level_id)&&String(y.learning_area_id)===String(x.learning_area_id)&&Number(y.weekday)===Number(day.value)&&Number(y.period)===Number(p.number)&&(!sync.stream_ids?.length||sync.stream_ids.map(String).includes(String(y.stream_id||""))));const names=[...new Set(members.map(y=>y._stream_label||y.stream_name).filter(Boolean))];return [x.learning_area_code||x.code||x.learning_area||"Learning area","Simultaneous",names.join(", ")].filter(Boolean).join("\n")}
-      return [x.learning_area_code||x.code||x.learning_area||"Learning area",x.teacher_code||x.teacher||x.teacher_name||""].filter(Boolean).join("\n");
-     }).join("\n"));
+     row.push(found.map(x=>[x.learning_area_code||x.code||x.learning_area||"Learning area",x.teacher_code||x.teacher||x.teacher_name||""].filter(Boolean).join("\n")).join("\n"));
     });
     return row;
    });
-   doc.autoTable({startY:39,head:[[{content:"CLASS / STREAM",styles:{halign:"center"}},...periodHeaders]],body:rows,theme:"grid",margin:{left:M,right:M,top:39,bottom:9},tableWidth:W-2*M,pageBreak:"avoid",rowPageBreak:"avoid",showHead:"firstPage",styles:{font:"Tinos",fontSize:baseFont,cellPadding:.65,overflow:"linebreak",valign:"middle",halign:"center",textColor:ink,lineColor:[165,178,194],lineWidth:.18,minCellHeight:Math.max(5,Math.min(13,(H-51)/Math.max(1,classes.length)))},headStyles:{fillColor:navy,textColor:[255,255,255],fontStyle:"bold",fontSize:Math.max(4.5,Math.min(7.5,baseFont+.6)),cellPadding:1},columnStyles:{0:{cellWidth:35,fontStyle:"bold"}},didParseCell:data=>{if(data.section==="body"&&data.column.index===0)data.cell.styles.fillColor=[235,241,249];if(data.section==="body"&&data.column.index>=1&&String(data.cell.raw||"").includes("Simultaneous"))data.cell.styles.fontStyle="bold"}});
+   const head=[{content:"CLASS / STREAM",styles:{halign:"center"}},...timeline.map(slot=>slot.break?{content:String(slot.break.label||slot.break.type||"BREAK").toUpperCase()+"\n"+String(Number(slot.break.duration_minutes||0))+" MIN",styles:{fontStyle:"bold",halign:"center",fillColor:[91,105,125]}}:{content:"P"+String(slot.period.number)+"\n"+String(slot.period.start||"")+"-"+String(slot.period.end||""),styles:{fontStyle:"bold",halign:"center"}})];
+   const breakCount=timeline.filter(x=>x.break).length,periodCount=timeline.length-breakCount,classWidth=30,breakWidth=breakCount?Math.min(11,Math.max(7,42/breakCount)):0,periodWidth=(W-2*M-classWidth-breakWidth*breakCount)/Math.max(1,periodCount);
+   doc.autoTable({startY:39,head:[head],body:rows,theme:"grid",margin:{left:M,right:M,top:39,bottom:9},tableWidth:W-2*M,pageBreak:"avoid",rowPageBreak:"avoid",showHead:"firstPage",styles:{font:"Tinos",fontSize:baseFont,cellPadding:.8,overflow:"linebreak",valign:"middle",halign:"center",textColor:ink,lineColor:[165,178,194],lineWidth:.2,minCellHeight:Math.max(7,Math.min(16,(H-51)/Math.max(1,classes.length)))},headStyles:{fillColor:navy,textColor:[255,255,255],fontStyle:"bold",fontSize:Math.max(6,baseFont+.5),cellPadding:1.2},columnStyles:{0:{cellWidth:classWidth,fontStyle:"bold"},...Object.fromEntries(timeline.map((slot,i)=>[i+1,{cellWidth:slot.break?breakWidth:periodWidth,fontStyle:slot.break?"bold":"normal"}]))},didParseCell:data=>{if(data.section==="body"&&data.column.index===0)data.cell.styles.fillColor=[235,241,249];if(data.section==="body"&&timeline[data.column.index-1]?.break)data.cell.styles.fillColor=[239,242,247]}});
   });
 
  }else{
