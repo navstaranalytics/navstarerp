@@ -1136,7 +1136,7 @@ async function loadTimetableArchive(){
      x._class_key=String(x.grade_level_id||"")+"|"+String(x.stream_id||"");
      x._stream_label=streamNames.get(String(x.stream_id||""))||x.stream_name||"";
      const gradeRecord=gradeRecords.find(g=>String(g.id)===String(x.grade_level_id||""));
-     const gradeName=gradeRecord?String(gradeRecord.stage_code||gradeRecord.stage_name||x.grade_name||"Class").trim():String(x.grade_name||"Class").split(" · ")[0];
+     const gradeName=gradeRecord?String(gradeRecord.stage_name||gradeRecord.stage_code||x.grade_name||"Class").split(" · ")[0].trim():String(x.grade_name||"Class").split(" · ")[0].trim();
      const area=areaRecords.find(a=>String(a.id)===String(x.learning_area_id||""));
      const areaCode=String(x.learning_area_code||x.catalogue_code||x.code||area?.catalogue_code||area?.code||"").trim().toUpperCase()||String(x.learning_area||x.learning_area_name||area?.name||"Learning area").trim().split(/\\s+/).map(w=>w[0]).join("").slice(0,5).toUpperCase();
      const sync=syncConfigs.find(g=>String(g.grade_level_id)===String(x.grade_level_id)&&g.learning_area_ids?.map(String).includes(String(x.learning_area_id))&&(!g.stream_ids?.length||g.stream_ids.map(String).includes(String(x.stream_id||""))));
