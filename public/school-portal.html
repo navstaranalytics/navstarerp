@@ -689,7 +689,7 @@ $("downloadLearnerCsvTemplate").addEventListener("click",async()=>{
   csvRows.push(["","",""]);
   const csv=[headers.join(","),...csvRows.map(row=>row.map(csvCell).join(","))].join("\r\n");
   const blob=new Blob(["\uFEFF"+csv],{type:"text/csv;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="navstar-learner-registration-template.csv";a.click();URL.revokeObjectURL(url);
-  message("learnerCsvNotice","Template prepared using "+year.name+", "+gradeRows.length+" active classes and their linked streams. Fill learner details in each row; add or remove rows as needed.");
+  message("learnerCsvNotice","Simple learner template prepared. Your selected year, class and stream will be applied automatically when you upload.");
  }catch(error){message("learnerCsvNotice",error.message,true)}
  finally{button.disabled=false;button.textContent=original}
 });
