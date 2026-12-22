@@ -364,7 +364,7 @@ async function validateLearningAreaClassAndPathway(db,name,schoolId,values,curre
  const curriculum=String(grade.curriculum||"").toLowerCase(),cbe=curriculum.includes("cbe")||curriculum.includes("cbc")||curriculum.includes("competency"),senior=/senior|secondary/i.test(String(grade.school_level||""))||/^G1[0-2]$/.test(String(grade.stage_code||"")),usesPathways=senior&&cbe;
  if(!usesPathways&&selectedPath)return "Pathways apply only to CBE Senior School classes.";
  if(!allPathways&&!usesPathways)return "This pathway learning area is only available in CBE Senior School.";
- if(!allPathways&&name!=="teacher-allocations"&&name!=="assessments")return "Choose a pathway-specific learning area through its Senior School pathway workflow.";
+ if(!allPathways&&name!=="teacher-allocations"&&name!=="assessments"&&name!=="learner-learning-areas")return "Choose a pathway-specific learning area through its Senior School pathway workflow.";
  if(!allPathways&&((selectedPath&&!pathMatches)||(!selectedPath&&name!=="assessments")))return "The selected learning area is not assigned to the selected pathway. Choose one of its configured pathways first.";
  if(["teacher-allocations","timetable"].includes(name)){
   const staffId=values.staff_id??current.staff_id;if(name==="timetable"&&!staffId)return null;
