@@ -58,6 +58,12 @@ async function downloadTimetable(options){
  const lessonKey=x=>String(x.lesson_session_id||"");
  const periodColumnIndex=periodNumber=>cols.findIndex(c=>c.type==="period"&&Number(c.period.number)===Number(periodNumber));
  const timeMinutes=value=>{const parts=String(value||"").split(":").map(Number);return parts.length>=2&&parts.every(Number.isFinite)?parts[0]*60+parts[1]:NaN;};
+ const isScienceLearningArea=item=>{
+  const name=String(item.learning_area_name||item.learning_area||item.subject_name||"").trim().toLowerCase();
+  const code=String(item.learning_area_code||item.catalogue_code||item.code||"").trim().toUpperCase().replace(/[^A-Z0-9]/g,"");
+  if(/social sciences?|computer science/.test(name))return false;
+  return /\\b(biology|chemistry|physics|integrated science|general science|agricultural science|science)\\b/.test(name)||/^(BIO|BIOLOGY|CHEM|CHEMISTRY|PHY|PHYSICS|SCI|INTSCI|INTEGRATEDSCIENCE|GENSCI|GENERALSCIENCE|AGRSCI|AGRICULTURALSCIENCE)$/.test(code);
+ };
  const sessionParts=(left,right,leftPart,rightPart)=>{
   if(!left.length||left.length!==right.length)return false;
   const rightBySession=new Map(right.map(item=>[lessonKey(item),item]));
@@ -65,7 +71,7 @@ async function downloadTimetable(options){
   return left.every(item=>{
    const key=lessonKey(item),match=key?rightBySession.get(key):null;
    const continuous=timeMinutes(item.end_time)===timeMinutes(match?.start_time);
-   return !!match&&continuous&&Number(item.lesson_length)===2&&Number(match.lesson_length)===2&&Number(item.lesson_part)===leftPart&&Number(match.lesson_part)===rightPart&&String(item.learning_area_id||item.learning_area_code||item.learning_area||"")===String(match.learning_area_id||match.learning_area_code||match.learning_area||"");
+   return !!match&&continuous&&isScienceLearningArea(item)&&isScienceLearningArea(match)&&Number(item.lesson_length)===2&&Number(match.lesson_length)===2&&Number(item.lesson_part)===leftPart&&Number(match.lesson_part)===rightPart&&String(item.learning_area_id||item.learning_area_code||item.learning_area||"")===String(match.learning_area_id||match.learning_area_code||match.learning_area||"");
   });
  };
  const cellHtml=(day,p)=>{
