@@ -136,7 +136,7 @@ async function downloadTimetableVector(source,filename,mode){
  const popup=source&&source.closed!==undefined?source:null;
  await loadPdfLibrary("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js",()=>!!window.jspdf?.jsPDF);
  await loadPdfLibrary("https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.4/jspdf.plugin.autotable.min.js",()=>!!window.jspdf?.jsPDF?.API?.autoTable);
- const doc=new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a4",compress:true}),W=297,H=210,M=6,navy=[23,59,109],ink=[31,45,65],muted=[95,110,130];
+ const doc=new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a4",compress:true,putOnlyUsedFonts:true,precision:4,floatPrecision:16}),W=297,H=210,M=6,navy=[23,59,109],ink=[31,45,65],muted=[95,110,130];
  const pages=mode==="whole-school"?(popup?[popup.__navstarWholeSchoolData].filter(Boolean):[source].filter(Boolean)):(popup?(popup.__navstarTimetablePages||[]):(Array.isArray(source)?source:(source?.pages||[source]).filter(Boolean)));
  if(!pages.length)throw new Error("No timetable data was found for the PDF export.");
  const header=(school,sub,heading,footer,pn,total)=>{doc.setFont("helvetica","bold");doc.setTextColor(...navy);doc.setFontSize(21);doc.text(String(school||"School"),W/2,14,{align:"center",maxWidth:W-2*M});doc.setFontSize(14);doc.text(String(sub||""),W/2,21,{align:"center",maxWidth:W-2*M});doc.setFontSize(18);doc.text(String(heading||"TIMETABLE").toUpperCase(),W/2,29,{align:"center",maxWidth:W-2*M});doc.setDrawColor(...navy);doc.setLineWidth(.9);doc.line(M,34,W-M,34);doc.setFont("helvetica","normal");doc.setFontSize(8);doc.setTextColor(...muted);doc.text(String(footer||"Navstar Analytics"),M,H-5);doc.text("Page "+pn+" of "+total,W-M,H-5,{align:"right"})};
