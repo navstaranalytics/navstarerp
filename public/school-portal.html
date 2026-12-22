@@ -1388,6 +1388,7 @@ $("timetableBreakRows").addEventListener("change",refreshCurriculumDayLength);
  $("autoTimetableForm").addEventListener("change",e=>{if(e.target.name!=="schedule_grade_level_id")queueTimetablePreferenceSave()});
  $("autoTimetableForm").addEventListener("input",e=>{if(["start_time","period_minutes","lessons_per_day"].includes(e.target.name))queueTimetablePreferenceSave()});
  $("timetableBreakRows").addEventListener("change",queueTimetablePreferenceSave);
+ $("addTimetableBreak")?.addEventListener("click",()=>setTimeout(queueTimetablePreferenceSave,0));$("timetableBreakRows").addEventListener("click",e=>{if(eventClosest(e,"[data-remove-break]"))setTimeout(queueTimetablePreferenceSave,0)});
  $("parallelPairs")?.addEventListener("click",e=>{if(eventClosest(e,"[data-remove-option-pair]"))queueTimetablePreferenceSave()});
  $("addParallelArea")?.addEventListener("click",()=>setTimeout(queueTimetablePreferenceSave,0));
 refreshTimetableBreakPeriods();
