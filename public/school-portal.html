@@ -1913,7 +1913,7 @@ function printWorkloadReports(){
   "documents-alumni":"Manage learner documents and photos, and review graduated learners."
  })[key])});
  const $=id=>document.getElementById(id), escv=v=>typeof esc==="function"?esc(v==null?"":String(v)):String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
- const apiGet=async resource=>{const d=await api("/api/data/"+resource+"?schoolId="+encodeURIComponent(schoolId)+(resource==="learners"?"&summary=1":""));return d.records||[]};
+ const apiGet=async resource=>{const d=await api("/api/data/"+resource+"?schoolId="+encodeURIComponent(schoolId)+(resource==="learners"?"&summary=1&limit=5000":resource==="attendance-records"?"&limit=5000":""));return d.records||[]};
  const learnerName=l=>[l?.first_name,l?.middle_name,l?.last_name].filter(Boolean).join(" ");
  const state={learners:[],enrollments:[],years:[],grades:[],streams:[],guardians:[],attendanceSessions:[],attendanceRecords:[],assessments:[],results:[],reportCards:[],transfers:[],promotionHistory:[],documents:[]};
  const host=k=>$("learnerPanel_"+k);
