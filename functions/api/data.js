@@ -360,7 +360,7 @@ async function validateLearningAreaClassAndPathway(db,name,schoolId,values,curre
  ]);
  if(!grade||!area)return "Select an active class and an enabled learning area belonging to this school.";
  if(area.curriculum!==grade.curriculum||area.stage_code!==grade.stage_code)return "This learning area is not assigned to the selected class.";
- const areaPaths=learningAreaPathways(area.pathway),selectedPath=normalizePathway(values.pathway??current.pathway??learnerPath),allPathways=!areaPaths.length||areaPaths.includes("all")||areaPaths.includes("all pathways"),pathMatches=areaPaths.includes(selectedPath);
+ const areaPaths=learningAreaPathways(area.pathway),gradeCurriculum=String(grade.curriculum||"").toLowerCase(),isCbeSenior=(gradeCurriculum.includes("cbe")||gradeCurriculum.includes("cbc")||gradeCurriculum.includes("competency"))&&(/senior|secondary/i.test(String(grade.school_level||""))||/^G1[0-2]$/.test(String(grade.stage_code||""))),selectedPath=normalizePathway(values.pathway??current.pathway??(name==="learner-learning-areas"&&!isCbeSenior?"":learnerPath)),allPathways=!areaPaths.length||areaPaths.includes("all")||areaPaths.includes("all pathways"),pathMatches=areaPaths.includes(selectedPath);
  const curriculum=String(grade.curriculum||"").toLowerCase(),cbe=curriculum.includes("cbe")||curriculum.includes("cbc")||curriculum.includes("competency"),senior=/senior|secondary/i.test(String(grade.school_level||""))||/^G1[0-2]$/.test(String(grade.stage_code||"")),usesPathways=senior&&cbe;
  if(!usesPathways&&selectedPath)return "Pathways apply only to CBE Senior School classes.";
  if(!allPathways&&!usesPathways)return "This pathway learning area is only available in CBE Senior School.";
