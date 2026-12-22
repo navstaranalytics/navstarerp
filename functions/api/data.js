@@ -24,7 +24,7 @@ const resources={
   years:{table:"academic_years",scope:true,fields:["name","start_date","end_date","status"],required:["school_id","name","start_date","end_date"]},
   terms:{table:"terms",scope:true,fields:["academic_year_id","name","start_date","end_date","status"],required:["school_id","academic_year_id","name","start_date","end_date"],refs:{academic_year_id:"academic_years"}},
   grades:{table:"grade_levels",scope:true,fields:["curriculum","stage_code","stage_name","stage_order","school_level","is_active"],required:["school_id","stage_code","stage_name"]},
-  streams:{table:"streams",scope:true,fields:["grade_level_id","name","capacity","classroom","status"],required:["school_id","grade_level_id","name"],refs:{grade_level_id:"grade_levels"}},
+  streams:{table:"streams",scope:true,fields:["grade_level_id","name","capacity","classroom","status","pathway_mode","pathway"],required:["school_id","grade_level_id","name"],refs:{grade_level_id:"grade_levels"}},
   "learning-areas":{table:"learning_areas",scope:true,fields:["curriculum","code","name","stage_code","pathway","is_active","subject_type","is_mandatory","weekly_lessons","double_lessons_per_week","source_template","catalogue_code","school_customized","department_id"],required:["school_id","name"]},
   "learner-learning-areas":{table:"learner_learning_areas",scope:true,fields:["enrollment_id","learner_id","learning_area_id","selection_type","selected_by","status"],required:["school_id","enrollment_id","learner_id","learning_area_id"],refs:{enrollment_id:"learner_enrollments",learner_id:"learners",learning_area_id:"learning_areas"}},
   staff:{table:"staff_profiles",scope:true,fields:["user_id","staff_number","department","employment_type","employment_status","hire_date","profile_json","is_teacher"],required:["school_id"],refs:{user_id:"users"}},
@@ -503,7 +503,7 @@ export async function onRequestGet({request,env}){
       // Keep the query tenant-scoped and aligned with the composite indexes
       // created in migration 0017; avoid a full-table scan across schools.
       const includeInactive=a.user.is_super_admin||url.searchParams.has("includeInactive");
-      const sql="SELECT id,school_id,grade_level_id,name,capacity,classroom,status FROM streams WHERE school_id=?"+(includeInactive?"":" AND status='active'")+teacherFilter("streams",a.user)+" ORDER BY grade_level_id,name LIMIT 1000";
+      const sql="SELECT id,school_id,grade_level_id,name,capacity,classroom,status,pathway_mode,pathway FROM streams WHERE school_id=?"+(includeInactive?"":" AND status='active'")+teacherFilter("streams",a.user)+" ORDER BY grade_level_id,name LIMIT 1000";
       const rows=await env.DB.prepare(sql).bind(schoolId).all();
       return json({ok:true,records:rows.results||[]});
     }
@@ -842,6 +842,7 @@ export async function onRequestPost({request,env}){
     if(!stream||stream.grade_level_id!==values.grade_level_id)return json({ok:false,error:"Choose a stream that belongs to the selected grade."},400);
   }
   if(name==="grading-schemes"&&values.level_key){const grade=await env.DB.prepare("SELECT curriculum FROM grade_levels WHERE id=? AND school_id=? AND is_active=1").bind(values.level_key,schoolId).first();if(!grade)return json({ok:false,error:"Select an active grade or level belonging to this school."},400);if(values.curriculum&&values.curriculum!==grade.curriculum)return json({ok:false,error:"The grading curriculum must match the selected grade or level."},400);values.curriculum=grade.curriculum;values.stage_code=values.stage_code||values.level_key;}
+   if(name==="streams"){const grade=await env.DB.prepare("SELECT curriculum,stage_code,school_level FROM grade_levels WHERE id=? AND school_id=? AND is_active=1").bind(values.grade_level_id,schoolId).first();const senior=!!grade&&/cbe|cbc|competency/i.test(String(grade.curriculum||""))&&(/^G1[0-2]$/.test(String(grade.stage_code||""))||/senior/i.test(String(grade.school_level||"")));const mode=String(values.pathway_mode||"mixed")==="pathway"?"pathway":"mixed",path=String(values.pathway||"").trim();if(mode==="pathway"&&(!senior||!["STEM","Social Sciences","Arts & Sports Science"].includes(path)))return json({ok:false,error:"Only CBE Senior School streams can be assigned one of the three official pathways."},400);values.pathway_mode=senior?mode:"mixed";values.pathway=senior&&mode==="pathway"?path:null;}
    if(name==="streams"&&values.grade_level_id&&values.name){const duplicate=await env.DB.prepare("SELECT id FROM streams WHERE school_id=? AND grade_level_id=? AND lower(name)=lower(?) LIMIT 1").bind(schoolId,values.grade_level_id,values.name).first();if(duplicate)return json({ok:false,error:"A stream with this name already exists under the selected grade. Edit the existing stream instead.",existing_stream_id:duplicate.id},409)}
    const gradeError=await validateConfiguredGrade(env.DB,name,schoolId,values);if(gradeError)return json({ok:false,error:gradeError},403);
   if(name==="announcements")values.created_by=a.user.id;
@@ -954,7 +955,7 @@ export async function onRequestPost({request,env}){
     if(name==="streams"){
       const archived=await env.DB.prepare("SELECT id FROM streams WHERE school_id=? AND grade_level_id=? AND lower(trim(name))=lower(trim(?)) AND status='archived' LIMIT 1").bind(schoolId,values.grade_level_id,values.name).first();
       if(archived){
-        await env.DB.prepare("UPDATE streams SET status='active',capacity=?,classroom=? WHERE id=? AND school_id=?").bind(values.capacity??null,values.classroom??null,archived.id,schoolId).run();
+        await env.DB.prepare("UPDATE streams SET status='active',capacity=?,classroom=?,pathway_mode=?,pathway=? WHERE id=? AND school_id=?").bind(values.capacity??null,values.classroom??null,values.pathway_mode||"mixed",values.pathway||null,archived.id,schoolId).run();
         const record=await env.DB.prepare("SELECT * FROM streams WHERE id=? AND school_id=?").bind(archived.id,schoolId).first();
         await audit(env.DB,a.user,schoolId,"record.reactivated","streams",archived.id);
         return json({ok:true,record,message:"The archived stream was reactivated. Its existing learner enrolments and history remain linked."},200);
