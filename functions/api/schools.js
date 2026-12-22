@@ -147,9 +147,13 @@ export async function syncSchoolLearningAreas(db,schoolId,curriculum,levels){
   const code=String(item.code||"").trim().toUpperCase(),name=String(item.name||"").trim();
   if(!code||!name)continue;
   const mandatory=Number(item.mandatory)===1?1:0;
+  let pathways=item.pathways??item.pathway??[];
+  if(typeof pathways==="string"){try{const parsed=JSON.parse(pathways);pathways=Array.isArray(parsed)?parsed:[pathways]}catch{pathways=pathways?[pathways]:[]}}
+  pathways=[...new Set((Array.isArray(pathways)?pathways:[pathways]).map(v=>String(v||"").trim()).filter(v=>["STEM","Social Sciences","Arts & Sports Science"].includes(v)))];
+  const pathwayValue=pathways.length?JSON.stringify(pathways):null;
   const found=rows.find(x=>x.stage===item.level&&(x.code===code||String(x.name).toLowerCase()===name.toLowerCase()));
-  if(found){found.code=code;found.name=name;found.pathway=item.pathway||null;found.type=mandatory?"mandatory":"optional";found.mandatory=mandatory;}
-  else rows.push({stage:item.level,code,name,pathway:item.pathway||null,type:mandatory?"mandatory":"optional",mandatory});
+  if(found){found.code=code;found.name=name;found.pathway=pathwayValue;found.type=mandatory?"mandatory":"optional";found.mandatory=mandatory;}
+  else rows.push({stage:item.level,code,name,pathway:pathwayValue,type:mandatory?"mandatory":"optional",mandatory});
  }
  const wanted=new Set(rows.map(x=>x.stage));
  // Do not deactivate other curriculum rows; a school may offer CBE and 8-4-4 concurrently.
