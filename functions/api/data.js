@@ -339,6 +339,22 @@ async function ensureLearnerIdentifierColumns(db){
  if(!columns.has("assessment_number"))await db.prepare("ALTER TABLE learners ADD COLUMN assessment_number TEXT").run();
  if(!columns.has("upi_number"))await db.prepare("ALTER TABLE learners ADD COLUMN upi_number TEXT").run();
 }
+async function syncSeniorStreamPathway(db,schoolId,streamId,{preferGrade10=false}={}){
+ const current=await db.prepare("SELECT s.id,s.name,s.grade_level_id,s.pathway_mode,s.pathway,g.curriculum,g.stage_code FROM streams s JOIN grade_levels g ON g.id=s.grade_level_id AND g.school_id=s.school_id WHERE s.id=? AND s.school_id=?").bind(streamId,schoolId).first();
+ if(!current||!String(current.curriculum||"").toLowerCase().includes("cbe")||!/^G(?:10|11|12)$/.test(String(current.stage_code||"").toUpperCase()))return null;
+ let source=current;
+ if(preferGrade10&&String(current.stage_code).toUpperCase()!=="G10"){
+  const grade10=await db.prepare("SELECT s.id,s.name,s.grade_level_id,s.pathway_mode,s.pathway,g.curriculum,g.stage_code FROM streams s JOIN grade_levels g ON g.id=s.grade_level_id AND g.school_id=s.school_id WHERE s.school_id=? AND lower(trim(s.name))=lower(trim(?)) AND upper(g.stage_code)='G10' AND lower(g.curriculum)=lower(?) ORDER BY s.id LIMIT 1").bind(schoolId,current.name,current.curriculum).first();
+  if(grade10)source=grade10;
+ }
+ const mode=source.pathway_mode==="pathway"?"pathway":"mixed",pathway=mode==="pathway"?source.pathway:null;
+ if(mode==="pathway"&&!["STEM","Social Sciences","Arts & Sports Science"].includes(pathway))return null;
+ const grades=await db.prepare("SELECT id FROM grade_levels WHERE school_id=? AND lower(curriculum)=lower(?) AND upper(stage_code) IN ('G10','G11','G12')").bind(schoolId,current.curriculum).all();
+ const gradeIds=(grades.results||[]).map(x=>x.id);if(!gradeIds.length)return null;
+ const placeholders=gradeIds.map(()=>"?").join(",");
+ await db.prepare("UPDATE streams SET pathway_mode=?,pathway=? WHERE school_id=? AND lower(trim(name))=lower(trim(?)) AND grade_level_id IN ("+placeholders+")").bind(mode,pathway,schoolId,current.name,...gradeIds).run();
+ return {mode,pathway,stream_name:current.name,grades_updated:gradeIds.length};
+}
 function normalizePathway(value){return String(value||"").toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g," ").trim();}
 function learningAreaPathways(value){let raw=value;if(typeof raw==="string"&&raw.trim().startsWith("[")){try{raw=JSON.parse(raw)}catch{}}const values=Array.isArray(raw)?raw:(raw?[raw]:[]);return [...new Set(values.map(normalizePathway).filter(Boolean))];}
 async function validateLearningAreaClassAndPathway(db,name,schoolId,values,current={}){
@@ -1023,6 +1039,7 @@ const [verify,profile]=await Promise.all([
         }else await env.DB.prepare(sql).bind(...vals).run();
       }else await env.DB.prepare(sql).bind(...vals).run();
     }else await env.DB.prepare(sql).bind(...vals).run();
+    if(name==="streams")await syncSeniorStreamPathway(env.DB,schoolId,recordId,{preferGrade10:true});
     if(name==="enrollments"){
       await syncCompulsoryLearningAreas(env.DB,schoolId,recordId);
     }
@@ -1301,7 +1318,8 @@ export async function onRequestPatch({request,env}){
     const teacherError=await validateTeacherWrite(env.DB,a.user,name,{...current,...values});if(teacherError)return json({ok:false,error:teacherError},403);
     const keys=Object.keys(values),sql="UPDATE "+cfg.table+" SET "+keys.map(k=>k+"=?").join(",")+(cfg.table==="schools"?",updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')":"")+" WHERE "+where;
     await env.DB.prepare(sql).bind(...keys.map(k=>values[k]),...(cfg.scope?[recordId,schoolId]:[recordId])).run();
-    if(name==="learning-areas"&&Number(values.is_active)===1)await syncCompulsoryLearningAreas(env.DB,schoolId);
+    if(name==="streams")await syncSeniorStreamPathway(env.DB,schoolId,recordId);
+        if(name==="learning-areas"&&Number(values.is_active)===1)await syncCompulsoryLearningAreas(env.DB,schoolId);
     if(name==="learning-areas"&&Number(values.is_active)===0)await env.DB.prepare("UPDATE learner_learning_areas SET status='inactive' WHERE school_id=? AND learning_area_id=? AND status='active'").bind(schoolId,recordId).run();
     const record=await env.DB.prepare("SELECT * FROM "+cfg.table+" WHERE "+where).bind(...(cfg.scope?[recordId,schoolId]:[recordId])).first();
     await audit(env.DB,a.user,schoolId||null,"record.updated",name,recordId);
