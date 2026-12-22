@@ -342,8 +342,17 @@ async function ensureLearnerIdentifierColumns(db){
 function normalizePathway(value){return String(value||"").toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g," ").trim();}
 function learningAreaPathways(value){let raw=value;if(typeof raw==="string"&&raw.trim().startsWith("[")){try{raw=JSON.parse(raw)}catch{}}const values=Array.isArray(raw)?raw:(raw?[raw]:[]);return [...new Set(values.map(normalizePathway).filter(Boolean))];}
 async function validateLearningAreaClassAndPathway(db,name,schoolId,values,current={}){
- if(!["assessments","teacher-allocations","timetable","competency-assessments"].includes(name))return null;
- const gradeId=values.grade_level_id??current.grade_level_id,areaId=values.learning_area_id??current.learning_area_id;
+ if(!["assessments","teacher-allocations","timetable","competency-assessments","learner-learning-areas"].includes(name))return null;
+ let gradeId=values.grade_level_id??current.grade_level_id,learnerPath="";
+ const areaId=values.learning_area_id??current.learning_area_id;
+ if(name==="learner-learning-areas"){
+  const enrollmentId=values.enrollment_id??current.enrollment_id;
+  if(!enrollmentId||!areaId)return "Select an active learner enrolment and an offered learning area.";
+  const enrollment=await db.prepare("SELECT le.grade_level_id,le.learner_id,l.pathway FROM learner_enrollments le JOIN learners l ON l.id=le.learner_id AND l.school_id=le.school_id WHERE le.id=? AND le.school_id=? AND le.status='active'").bind(enrollmentId,schoolId).first();
+  if(!enrollment)return "The learner enrolment is not active in this school.";
+  if(values.learner_id&&String(values.learner_id)!==String(enrollment.learner_id))return "The learner does not match the selected enrolment.";
+  values.learner_id=enrollment.learner_id;gradeId=enrollment.grade_level_id;learnerPath=enrollment.pathway||"";
+ }
  if(!gradeId||!areaId)return null;
  const [grade,area]=await Promise.all([
   db.prepare("SELECT curriculum,stage_code,school_level FROM grade_levels WHERE id=? AND school_id=? AND is_active=1").bind(gradeId,schoolId).first(),
@@ -351,7 +360,7 @@ async function validateLearningAreaClassAndPathway(db,name,schoolId,values,curre
  ]);
  if(!grade||!area)return "Select an active class and an enabled learning area belonging to this school.";
  if(area.curriculum!==grade.curriculum||area.stage_code!==grade.stage_code)return "This learning area is not assigned to the selected class.";
- const areaPaths=learningAreaPathways(area.pathway),selectedPath=normalizePathway(values.pathway??current.pathway),allPathways=!areaPaths.length||areaPaths.includes("all")||areaPaths.includes("all pathways"),pathMatches=areaPaths.includes(selectedPath);
+ const areaPaths=learningAreaPathways(area.pathway),selectedPath=normalizePathway(values.pathway??current.pathway??learnerPath),allPathways=!areaPaths.length||areaPaths.includes("all")||areaPaths.includes("all pathways"),pathMatches=areaPaths.includes(selectedPath);
  const curriculum=String(grade.curriculum||"").toLowerCase(),cbe=curriculum.includes("cbe")||curriculum.includes("cbc")||curriculum.includes("competency"),senior=/senior|secondary/i.test(String(grade.school_level||""))||/^G1[0-2]$/.test(String(grade.stage_code||"")),usesPathways=senior&&cbe;
  if(!usesPathways&&selectedPath)return "Pathways apply only to CBE Senior School classes.";
  if(!allPathways&&!usesPathways)return "This pathway learning area is only available in CBE Senior School.";
