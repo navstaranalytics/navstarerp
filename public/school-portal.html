@@ -462,7 +462,22 @@ async function setTabAuthenticatedImage(img,url){try{const sessionToken=sessionS
 function isSchoolAdministrator(){const keys=[me?.roleKey,...(me?.roleKeys||[]),...(me?.roles||[]),...(me?.roleNames||[])].filter(Boolean).map(x=>String(x).trim().toLowerCase().replace(/[\s-]+/g,"_"));return keys.some(x=>["school_admin","school_administrator"].includes(x))}function has(p){return isSchoolAdministrator()||me?.permissions?.includes("*")||me?.permissions?.includes(p)}
 function message(target,msg,error=false){const n=$(target);if(!n)return;n.textContent=(error?"":"✓ ")+String(msg||"").replace(/\s*Storage:\s*(?:R2|D1)\b/gi,"");n.className="notice"+(error?" error":"");n.style.display="block";n.style.opacity="1";if(n._fadeTimer)clearTimeout(n._fadeTimer);if(!error)n._fadeTimer=setTimeout(()=>{n.style.transition="opacity .45s ease";n.style.opacity="0";setTimeout(()=>{if(n.style.opacity==="0"){n.style.display="none";n.style.opacity="1";n.style.transition=""}},500)},3200)}
 
-function nav(){const schoolAdmin=isSchoolAdministrator();document.querySelectorAll("[data-perm]").forEach(b=>b.classList.toggle("hidden",!(has(b.dataset.perm)||schoolAdmin)));const modules=Array.isArray(me?.modules)?me.modules:[];const boardingEnabled=String(me?.boardingType||"day")!=="day"||modules.some(x=>String(x).toLowerCase()==="boarding");$("boardingHousesNav")?.classList.toggle("hidden",!boardingEnabled);$("boardingAllocationsNav")?.classList.add("hidden") }
+function applyRoleDashboard(){
+ const role=String(me?.roleKey||me?.role_key||"").toLowerCase(),isTeacher=["teacher","subject_teacher","class_teacher","senior_teacher","head_of_department"].includes(role),isFinance=["bursar_accountant","finance_officer","accountant"].includes(role);
+ const canAttendance=has("attendance.view")||has("attendance.manage"),canFinance=has("finance.view")||has("finance.manage"),canAssessments=has("assessments.view")||has("assessments.manage"),canLearners=has("learners.view")||has("learners.manage"),canStaff=has("staff.manage"),canTimetable=has("timetable.view");
+ document.querySelectorAll(".attendance-insight").forEach(x=>x.classList.toggle("hidden",!canAttendance));
+ document.querySelectorAll(".finance-insight,.fees-insight").forEach(x=>x.classList.toggle("hidden",!canFinance));
+ document.querySelectorAll(".learning-insight").forEach(x=>x.classList.toggle("hidden",!canAssessments&&!canTimetable));
+ const charts=$("overview")?.querySelectorAll(".dashboard-charts article")||[];
+ if(charts[0])charts[0].classList.toggle("hidden",!canAttendance);
+ if(charts[1])charts[1].classList.toggle("hidden",!canFinance);
+ $("learnersCount")?.closest(".stat")?.classList.toggle("hidden",!canLearners);
+ $("staffCount")?.closest(".stat")?.classList.toggle("hidden",!canStaff);
+ $("attendanceCount")?.closest(".stat")?.classList.toggle("hidden",!canAttendance);
+ const welcome=$("welcomeCopy");if(welcome){welcome.textContent=isTeacher?"Your teaching workspace brings together allocated learning areas, assessment tasks, class attendance and the school calendar.":isFinance?"Your finance workspace highlights fee collection, balances and recorded school transactions.":canStaff||canLearners?"Your dashboard brings together the school operations and performance indicators available to your role.":"Your dashboard highlights the school information and tasks available to your account."}
+ const actions=document.querySelectorAll(".welcome-actions [data-quick-view]");actions.forEach(button=>{const target=button.dataset.quickView,allowed=target==="learners"?canLearners:target==="attendance"?canAttendance:target==="finance"?canFinance:true;button.classList.toggle("hidden",!allowed)});
+}
+function nav(){const schoolAdmin=isSchoolAdministrator();document.querySelectorAll("[data-perm]").forEach(b=>b.classList.toggle("hidden",!(has(b.dataset.perm)||schoolAdmin)));const modules=Array.isArray(me?.modules)?me.modules:[];const boardingEnabled=String(me?.boardingType||"day")!=="day"||modules.some(x=>String(x).toLowerCase()==="boarding");$("boardingHousesNav")?.classList.toggle("hidden",!boardingEnabled);$("boardingAllocationsNav")?.classList.add("hidden");applyRoleDashboard()}
 const workspaceTabRoots={subscription:"subscriptionWorkspace",staff:"staffWorkspace",attendance:"attendanceWorkspace",timetable:"timetableWorkspace",finance:"financeWorkspace",assessments:"assessmentsWorkspace","boarding-houses":"boardingWorkspace",academic:"academic",allocations:"allocations",users:"users",support:"support","name-request":"name-request"};
 const workspaceTabState={};
 function setupWorkspaceTabs(){
@@ -503,6 +518,26 @@ function setupWorkspaceTabs(){
   learnerBar.appendChild(recordsTab);
  }
 }
+function workspaceSubtabPermission(key,index,label){
+ const name=String(label||"").toLowerCase();
+ if(key==="staff")return index===2?"school.users.manage":"staff.manage";
+ if(key==="attendance")return "attendance.view";
+ if(key==="timetable")return "timetable.view";
+ if(key==="finance")return "finance.view";
+ if(key==="assessments")return name.includes("approval")?"assessments.approve":"assessments.view";
+ if(key==="allocations")return "allocations.manage";
+ if(key==="academic"||key==="learning-areas")return "academics.manage";
+ if(key==="users")return "school.users.manage";
+ if(key==="subscription")return "school.settings.manage";
+ if(key==="boarding-houses")return "school.settings.manage";
+ return null;
+}
+function showWorkspacePermissionNotice(panel,permission){
+ let notice=panel.querySelector(":scope > .workspace-permission-notice");
+ if(!notice){notice=document.createElement("div");notice.className="workspace-permission-notice notice error";panel.insertBefore(notice,panel.firstChild)}
+ notice.textContent="This section is visible, but your account does not have permission to use it. Ask your School Administrator to grant "+permission+" access. Other permitted sections remain available.";
+ notice.style.display="block";
+}
 function activateWorkspaceTab(key,index){
  const id=workspaceTabRoots[key],root=id?$(id):null;if(!root)return;
  if(key==="learners")$("genericRecordsPanel")?.classList.add("hidden");
@@ -511,6 +546,9 @@ function activateWorkspaceTab(key,index){
  panels.forEach((panel,i)=>panel.classList.toggle("hidden",i!==index));
  root.querySelectorAll(".workspace-subtabs [data-subtab]").forEach(button=>{const active=Number(button.dataset.subtab)===index;button.classList.toggle("active",active);button.setAttribute("aria-selected",active?"true":"false")});
  workspaceTabState[key]=index;
+ const selectedPanel=panels[index],tabLabel=root.querySelector('.workspace-subtabs [data-subtab="'+index+'"]')?.textContent||"",required=workspaceSubtabPermission(key,index,tabLabel);
+ if(required&&!has(required)){showWorkspacePermissionNotice(selectedPanel,required);return}
+ selectedPanel.querySelector(":scope > .workspace-permission-notice")?.remove();
  if(key==="staff"){if(index===0)loadStaff();else if(index===1)loadDepartments();}
  if(key==="allocations")loadAllocations();
  if(key==="academic"||key==="learning-areas")loadAcademicSetup();
