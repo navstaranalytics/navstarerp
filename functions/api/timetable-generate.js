@@ -284,7 +284,29 @@ export async function onRequestPost({request,env}){
     }
    }
   }
-  if(unplaced.length)return json({ok:false,generated:0,required:allocations.reduce((sum,x)=>sum+Math.max(1,Math.min(14,Math.floor(Number(x.weekly_lessons)||3))),0),unplaced:unplaced.length,details:unplaced.slice(0,30),error:"The timetable could not fit every curriculum lesson into the available class periods. No timetable entries were saved. Review the stage schedules, weekly lesson counts and double-lesson requirements, or add teaching days/periods."},409);
+  if(unplaced.length){
+   const capacityByClass=new Map();
+   for(const allocation of allocations){
+    const key=String(allocation.grade_level_id)+":"+String(allocation.stream_id||"");
+    if(!capacityByClass.has(key)){
+     const profile=scheduleProfileFor(allocation),slots=slotCache.get(profile)||[];
+     capacityByClass.set(key,{class:allocation.grade_name,stream:allocation.stream_name||"All streams",availablePeriodsPerWeek:slots.length,teachingDays:new Set(slots.map(slot=>slot.weekday)).size,periodsPerDay:slots.length?slots.length/new Set(slots.map(slot=>slot.weekday)).size:0,expectedLessonPeriods:0,placedLessonPeriods:0,doubleSessionsRequired:0,unplacedLessonPeriods:0});
+    }
+    const row=capacityByClass.get(key);
+    row.expectedLessonPeriods+=Number(allocation.weekly_lessons)||0;
+    row.doubleSessionsRequired+=Number(allocation.double_lessons_per_week)||0;
+   }
+   for(const item of planned){
+    const row=capacityByClass.get(String(item.grade_level_id)+":"+String(item.stream_id||""));
+    if(row)row.placedLessonPeriods++;
+   }
+   for(const item of unplaced){
+    const allocation=allocations.find(x=>x.grade_name===item.grade&&String(x.stream_name||"All streams")===String(item.stream||"All streams")&&x.area_name===item.learningArea);
+    const row=allocation&&capacityByClass.get(String(allocation.grade_level_id)+":"+String(allocation.stream_id||""));
+    if(row)row.unplacedLessonPeriods+=Number(item.lessonPeriods)||1;
+   }
+   return json({ok:false,generated:0,unplaced:unplaced.length,capacityDiagnostics:[...capacityByClass.values()].map(row=>({...row,remainingPeriods:row.availablePeriodsPerWeek-row.expectedLessonPeriods})),details:unplaced.slice(0,30),capacityNote:"Expected lesson periods are summed across learning areas. Optional learning-area blocks configured to run simultaneously can share a timetable slot, so compare the per-area details as well as the totals. A double lesson uses two periods.",error:"Navstar could not place every required lesson. No timetable entries were saved. Review the class-by-class capacity report and the unplaced learning areas below."},409);
+  }
   const runId=id(),config={generation_scope:generationScope,target_grade_level_id:targetGradeId||null,combined_class_timetable:combinedClassTimetable,parallel_subject_groups:parallelGroups,synchronized_learning_areas:synchronizedLearningAreas,weekly_requirements:"from_learning_areas",stage_schedules:stageSchedules};
   const snapshot=planned.map(x=>({grade_level_id:x.grade_level_id,grade_name:x.grade_name,stream_id:x.stream_id||null,stream_name:x.stream_name||"All streams",schedule_profile:scheduleProfileFor(x),period:x.period,learning_area_id:x.learning_area_id,learning_area:x.area_name,staff_id:x.staff_id,teacher:x.teacher_name||x.user_id||x.staff_id||"Unassigned",teacher_code:x.staff_number||(x.staff_id?("T"+String([...new Set(allocations.map(z=>z.staff_id).filter(Boolean))].indexOf(x.staff_id)+1).padStart(2,"0")):""),lesson_session_id:x.lesson_session_id,lesson_length:x.lesson_length||1,lesson_part:x.lesson_part||1,weekday:x.weekday,start_time:x.start_time,end_time:x.end_time,room:x.room||""}));
   const statements=[];
