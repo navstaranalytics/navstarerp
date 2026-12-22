@@ -432,7 +432,7 @@ async function api(url,opt={}){
  if(cacheable){const hit=navstarReadCache.get(cacheKey);if(hit&&hit.expires>now)return cloneApiData(hit.value);const pending=navstarReadInFlight.get(cacheKey);if(pending)return cloneApiData(await pending)}
  const revision=navstarDataRevision;
  const perform=async()=>{
-  const timeout=opt.signal?undefined:AbortSignal.timeout(20000);let r;
+  const timeout=opt.signal?undefined:AbortSignal.timeout(String(url)==="/api/assessment-marks/bulk"?90000:20000);let r;
   try{r=await fetch(url,{credentials:"same-origin",...opt,signal:opt.signal||timeout,headers:{"Content-Type":"application/json",...(sessionToken?{"X-Navstar-Session":sessionToken}:{}),...(opt.headers||{})}})}
   catch(error){if(error?.name==="TimeoutError"||error?.name==="AbortError")throw new Error("The server took too long to respond while saving or loading data. Check your connection and refresh.");if(String(url)==="/api/assessment-marks/bulk"&&error instanceof TypeError){try{await new Promise(resolve=>setTimeout(resolve,350));r=await fetch(url,{credentials:"same-origin",...opt,signal:opt.signal||timeout,headers:{"Content-Type":"application/json",...(sessionToken?{"X-Navstar-Session":sessionToken}:{}),...(opt.headers||{})}})}catch(retryError){throw new Error("The connection was interrupted while saving marks. Navstar could not confirm the save. Check your connection, refresh the marks register, and retry any unsaved rows.")}}else throw error}
   const raw=await r.text();let d={};
