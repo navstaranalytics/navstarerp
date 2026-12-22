@@ -410,9 +410,12 @@ function setupLearningAreasTabs(){
   const pane=document.createElement("div");pane.dataset.learningAreaPane=key;pane.classList.toggle("hidden",i!==0);paneHost.appendChild(pane);
  }
  const panes=Object.fromEntries(Array.from(paneHost.children).map(p=>[p.dataset.learningAreaPane,p]));
- const filters=$("learningAreaFilters"),centralPanel=$("allocationCataloguePane")?.querySelector(":scope > .panel");
+ const filters=$("learningAreaFilters"),allocationCatalogue=$("allocationCataloguePane");
+ // Replace the old Teacher Allocations shortcut first, then move the real catalogue panel
+ // into the Learning Areas tab. Reversing this order detached the panel and left a blank tab.
+ if(allocationCatalogue)allocationCatalogue.innerHTML='<div class="panel"><div class="panelbody"><p class="muted">The central Super Admin catalogue is managed from this Learning Areas section.</p></div></div>';
+ const centralPanel=allocationCatalogue?.querySelector(":scope > .panel");
  if(centralPanel)panes.catalogue.append(centralPanel);
- const allocationCatalogue=$("allocationCataloguePane");if(allocationCatalogue)allocationCatalogue.innerHTML='<div class="panel"><div class="panelbody"><p class="muted">The central Super Admin catalogue is now managed from Learning Areas.</p><button class="btn" type="button" id="openSchoolLearningCatalogue">Open Super Admin Catalogue</button></div></div>';
  if(filters)panes.ours.append(filters);
  panes.ours.append(catalogue);
  panes.levels.innerHTML='<div class="panel" style="margin:0"><div class="panelhead"><h3 style="margin:0">Confirmed classes and curriculum levels</h3><span class="muted">Learning areas are generated from these settings</span></div><div class="panelbody"><div id="learningAreaLevelsSummary" class="muted">Loading confirmed classes and levels…</div></div></div>';
