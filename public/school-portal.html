@@ -1128,7 +1128,26 @@ async function loadTimetableArchive(){
     });
     if(!classes.length){message("autoTimetableNotice","No active, registered class streams are included in the latest timetable plan.",true);return}
     const classKeys=new Set(classes.map(c=>c.key));
-    scopeEntries.forEach(x=>{x._class_key=String(x.grade_level_id||"")+"|"+String(x.stream_id||"");x._stream_label=streamRecords.find(st=>String(st.id)===String(x.stream_id||""))?.name||x.stream_name||""});
+    const areaRecords=Array.isArray(timetableRefs?.areas)?timetableRefs.areas:[];
+    const streamNames=new Map(streamRecords.map(st=>[String(st.id),String(st.name||st.stream_name||"")]));
+    const compactClassStream=(className,streamName)=>{const match=String(className||"").match(/(Form|F|Grade|G)\\s*(\\d+)/i),prefix=match?/^(Form|F)$/i.test(match[1])?"F":"G":"","base=match?prefix+match[2]:String(className||"C").replace(/[^A-Za-z0-9]/g,"").slice(0,3).toUpperCase(),stream=String(streamName||"").trim(),direction=stream.match(/north|south|east|west/i),suffix=direction?direction[0][0].toUpperCase():stream.replace(/[^A-Za-z]/g,"").slice(0,1).toUpperCase();return base+suffix};
+    const syncConfigs=configEntry._config?.synchronized_learning_areas||[];
+    scopeEntries.forEach(x=>{
+     x._class_key=String(x.grade_level_id||"")+"|"+String(x.stream_id||"");
+     x._stream_label=streamNames.get(String(x.stream_id||""))||x.stream_name||"";
+     const gradeRecord=gradeRecords.find(g=>String(g.id)===String(x.grade_level_id||""));
+     const gradeName=gradeRecord?schoolGradeLabel(gradeRecord):String(x.grade_name||"Class").split(" · ")[0];
+     const area=areaRecords.find(a=>String(a.id)===String(x.learning_area_id||""));
+     const areaCode=String(x.learning_area_code||x.catalogue_code||x.code||area?.catalogue_code||area?.code||"").trim().toUpperCase()||String(x.learning_area||x.learning_area_name||area?.name||"Learning area").trim().split(/\\s+/).map(w=>w[0]).join("").slice(0,5).toUpperCase();
+     const sync=syncConfigs.find(g=>String(g.grade_level_id)===String(x.grade_level_id)&&g.learning_area_ids?.map(String).includes(String(x.learning_area_id))&&(!g.stream_ids?.length||g.stream_ids.map(String).includes(String(x.stream_id||""))));
+     const syncedEntries=sync?scopeEntries.filter(y=>String(y.grade_level_id)===String(x.grade_level_id)&&String(y.learning_area_id)===String(x.learning_area_id)&&Number(y.weekday)===Number(x.weekday)&&String(y.start_time)===String(x.start_time)&&String(y.end_time)===String(x.end_time)&&(!sync.stream_ids?.length||sync.stream_ids.map(String).includes(String(y.stream_id||"")))):[];
+     x.learning_area_code=areaCode;
+     x.teacher_class_label=compactClassStream(gradeName,x._stream_label);
+     x.class_label=x.teacher_class_label;
+     x.simultaneous_lesson=!!sync;
+     x.simultaneous_group=sync?String(x.grade_level_id)+":"+String(x.learning_area_id):"";
+     x.simultaneous_streams=sync?[...new Set(syncedEntries.map(y=>compactClassStream(gradeName,streamNames.get(String(y.stream_id||""))||y.stream_name||"")).filter(Boolean))]:[];
+    });
     const yearLabel=yearById.get(String(latestEntry._year||""))?.name||latestEntry._year||"Academic year",termLabel=termById.get(String(latestEntry._term||""))?.name||(latestEntry._term?"Selected term":"All terms");
     open.disabled=true;const oldLabel=open.textContent;open.textContent="Preparing master timetable…";
     try{const pdfResult=await window.NavstarPDF.downloadTimetableVector({schoolName:$("schoolName")?.textContent||"School",academicYearLabel:yearLabel,termLabel,days:dayValues.map(value=>({value,label:weekdayNames[value]})),periods,breaks,classes,items:scopeEntries.filter(x=>classKeys.has(x._class_key))},"Navstar-master-timetable","whole-school");message("autoTimetableNotice","Master timetable downloaded successfully · cover page followed by one complete page per day.");}
