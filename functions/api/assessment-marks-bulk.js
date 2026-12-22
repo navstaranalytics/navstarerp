@@ -37,6 +37,13 @@ export async function onRequestPost({request,env}){
    if(!allocation)return json({ok:false,error:"This examination is outside your allocated learning area and stream."},403);
   }
   const seen=new Set(),statements=[],problems=[],validMarks=[];
+  const learnerIds=[...new Set(marks.map(m=>String(m?.learner_id||"").trim()).filter(Boolean))];
+  const eligibleRows=learnerIds.length?await env.DB.prepare("SELECT le.id AS enrollment_id,le.learner_id,l.pathway,la.learning_area_id FROM learner_enrollments le JOIN learners l ON l.id=le.learner_id AND l.school_id=le.school_id JOIN learning_areas la ON la.id=? AND la.school_id=le.school_id WHERE le.school_id=? AND le.learner_id IN ("+learnerIds.map(()=>"?").join(",")+") AND le.academic_year_id=? AND le.grade_level_id=? AND (?='' OR le.stream_id=?) AND le.status='active' AND (?='' OR l.pathway=?)").bind(assessment.learning_area_id,schoolId,...learnerIds,assessment.academic_year_id,assessment.grade_level_id,effectiveStream,effectiveStream,assessment.pathway||"",assessment.pathway||"").all():{results:[]};
+  const enrollmentByLearner=new Map((eligibleRows.results||[]).map(row=>[String(row.learner_id),row]));
+  const enrollmentIds=[...new Set((eligibleRows.results||[]).map(row=>String(row.enrollment_id)))];
+  const selectionRows=enrollmentIds.length?await env.DB.prepare("SELECT enrollment_id,learner_id,status FROM learner_learning_areas WHERE school_id=? AND learning_area_id=? AND enrollment_id IN ("+enrollmentIds.map(()=>"?").join(",")+")").bind(schoolId,assessment.learning_area_id,...enrollmentIds).all():{results:[]};
+  const selectionByLearner=new Map((selectionRows.results||[]).filter(row=>["active","completed"].includes(String(row.status||"").toLowerCase())).map(row=>[String(row.learner_id),row]));
+  const areaEligibility=await env.DB.prepare("SELECT is_mandatory,subject_type FROM learning_areas WHERE id=? AND school_id=?").bind(assessment.learning_area_id,schoolId).first();
   for(let index=0;index<marks.length;index++){
    const mark=marks[index],rowNumber=index+2,learnerId=String(mark.learner_id||"").trim();
    const reject=error=>problems.push({row:rowNumber,learner_id:learnerId||null,error});
@@ -44,9 +51,10 @@ export async function onRequestPost({request,env}){
    if(seen.has(learnerId)){reject("Duplicate learner row in this upload; only the first valid row is considered.");continue}
    const score=mark.score===null||mark.score===undefined||String(mark.score).trim()===""?null:Number(mark.score),flag=String(mark.grade||mark.mark_flag||"").trim().toUpperCase(),feedback=String(mark.feedback||"").trim().slice(0,1000);
    if(score!==null&&(!Number.isFinite(score)||score<0||score>effectiveMax||!Number.isInteger(score))){reject("Mark must be a whole number from 0 to "+effectiveMax+".");continue}
-   if(score===null&&!["X","Y"].includes(flag)){reject("Enter a numeric mark or X (Absent) / Y (Yet to be assessed).");continue}
-   const problem=await eligible(env.DB,schoolId,assessment,learnerId,effectiveStream);
-   if(problem){reject(problem);continue}
+   if(score===null&&!("X Y".split(" ").includes(flag))){reject("Enter a numeric mark or X (Absent) / Y (Yet to be assessed).");continue}
+   const enrollment=enrollmentByLearner.get(learnerId);
+   if(!enrollment){reject("Learner is not actively enrolled in the selected class and stream.");continue}
+   if(!selectionByLearner.has(learnerId)&&Number(areaEligibility?.is_mandatory)!==1&&String(areaEligibility?.subject_type||"").toLowerCase()!=="mandatory"){reject("Learner is not registered for this learning area.");continue}
    seen.add(learnerId);
    validMarks.push({learner_id:learnerId,score,grade:score===null?flag:null,feedback});
    statements.push(env.DB.prepare("INSERT INTO assessment_results(id,school_id,assessment_id,learner_id,score,grade,feedback,status,entered_by,updated_at) VALUES(?,?,?,?,?,?,?,'submitted',?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(assessment_id,learner_id) DO UPDATE SET score=excluded.score,grade=excluded.grade,feedback=excluded.feedback,status='submitted',entered_by=excluded.entered_by,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')").bind(crypto.randomUUID(),schoolId,assessmentId,learnerId,score,score===null?flag:null,feedback,user.id));
