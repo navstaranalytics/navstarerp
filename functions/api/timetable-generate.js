@@ -173,8 +173,11 @@ export async function onRequestPost({request,env}){
    for(let n=0;n<doubles;n++)tasks.push({allocation,key,weekly,sessionIndex:n,length:2,sessionId:id()});
    for(let n=0;n<weekly-doubles*2;n++)tasks.push({allocation,key,weekly,sessionIndex:doubles+n,length:1,sessionId:id()});
   }
-  // Use a bounded backtracking scheduler instead of a one-pass greedy placement.
-  // This can move earlier lessons when a later double lesson needs their time slot.
+  // Build every stream's lessons into scheduling bundles first. Then solve
+  // the whole timetable together: a simultaneous block in one stream must
+  // reserve the same slot in every selected stream, while lessons in other
+  // streams remain free to use their own slots. A single global search avoids
+  // an early stream/group consuming the only viable slot for a later group.
   const taskGroups=new Map();
   for(const task of tasks){
    const taskGrade=String(task.allocation.grade_level_id),taskStream=String(task.allocation.stream_id||"");
@@ -183,15 +186,14 @@ export async function onRequestPost({request,env}){
    if(!taskGroups.has(groupKey))taskGroups.set(groupKey,[]);
    taskGroups.get(groupKey).push(task);
   }
+  const bundles=[];
   for(const groupTasks of taskGroups.values()){
-   // Configured elective pairs are scheduled as one simultaneous unit.
-   const bundles=[],consumed=new Set();
+   const consumed=new Set();
    for(let i=0;i<groupTasks.length;i++){
     if(consumed.has(i))continue;
-    const task=groupTasks[i],areaId=String(task.allocation.learning_area_id);
-    const members=[task];
-    const syncKey=task.allocation.grade_level_id+"|"+areaId;
+    const task=groupTasks[i],areaId=String(task.allocation.learning_area_id),members=[];
     const taskSyncGroup=synchronizedLearningAreas.find(group=>group.grade_level_id===String(task.allocation.grade_level_id)&&group.learning_area_ids.includes(areaId)&&(!group.stream_ids.length||group.stream_ids.includes(String(task.allocation.stream_id||""))));
+    members.push(task);
     if(taskSyncGroup){
      for(let j=i+1;j<groupTasks.length;j++){
       if(consumed.has(j))continue;
@@ -204,84 +206,98 @@ export async function onRequestPost({request,env}){
      for(let j=i+1;j<groupTasks.length;j++){
       if(consumed.has(j))continue;
       const other=groupTasks[j],otherId=String(other.allocation.learning_area_id);
-      if(other.allocation.grade_level_id===task.allocation.grade_level_id&&other.allocation.stream_id===task.allocation.stream_id&&other.sessionIndex===task.sessionIndex&&other.length===task.length&&parallelPairs.has([areaId,otherId].sort().join("|"))){members.push(other);consumed.add(j);break;}
-     }
-    }
-    consumed.add(i);bundles.push({members,length:task.length,synchronized:members.length>1&&!!taskSyncGroup});
-   }
-   const groupPlanned=[];let searchNodes=0;const searchLimit=Math.max(20000,Math.min(100000,bundles.length*1500));
-   const candidateSlots=bundle=>{
-    const dailySlots=slotCache.get(scheduleProfileFor(bundle.members[0].allocation));let candidates=[];
-    for(const slot of dailySlots){
-     let candidate=[slot];
-     if(bundle.length===2){const next=dailySlots.find(x=>x.weekday===slot.weekday&&x.period===slot.period+1&&x.start===slot.end);if(!next)continue;candidate=[slot,next];}
-     const distinctTeachers=bundle.synchronized||bundle.members.every((member,index)=>!member.allocation.staff_id||bundle.members.slice(0,index).every(other=>String(other.allocation.staff_id||"")!==String(member.allocation.staff_id)));
-     if(distinctTeachers&&candidate.every(x=>bundle.members.every(member=>canUse(member.allocation,x))))candidates.push(candidate);
-    }
-    // Hard rule: each stream may have at most ONE double-lesson session
-    // across ALL learning areas on a weekday. Spread double sessions over
-    // different teaching days before placing any second double on a day.
-    if(bundle.length===2){
-     candidates=candidates.filter(slots=>bundle.members.every(member=>{
-      const streamDayKey=String(member.allocation.grade_level_id)+":"+(member.allocation.stream_id||"");
-      return !(doubleDayLoads.get(streamDayKey)||new Set()).has(slots[0].weekday);
-     }));
-    }
-    // Spacing and fresh-day preferences must rank candidates, not remove
-    // otherwise valid slots. Removing fallback slots here can make the
-    // backtracking search report failure even when a complete timetable exists.
-    const spreadScore=slots=>bundle.members.reduce((total,member)=>{
-     const loads=dailyLoads.get(member.key)||new Map(),day=slots[0].weekday,dayLoad=loads.get(day)||0;
-     const previous=loads.get(day-1)||0,next=loads.get(day+1)||0;
-     const sameAreaPeriod=groupPlanned.filter(x=>x.learning_area_id===member.allocation.learning_area_id&&x.grade_level_id===member.allocation.grade_level_id&&x.stream_id===member.allocation.stream_id&&slots.some(slot=>x.period===slot.period)).length;
-     const periodBalance=slots.reduce((sum,slot)=>sum+(periodLoads.get(slot.period)||0),0);
-     const doubleDays=doubleDayLoads.get(String(member.allocation.grade_level_id)+":"+(member.allocation.stream_id||""))||new Set();
-     const adjacentDouble= bundle.length===2 && (doubleDays.has(day-1)||doubleDays.has(day+1)) ? 1 : 0;
-     return total+dayLoad*1000+adjacentDouble*2000+(previous+next)*350+sameAreaPeriod*120+periodBalance*35;
-    },0);
-    candidates.sort((a,b)=>spreadScore(a)-spreadScore(b)||a[0].weekday-b[0].weekday||a[0].period-b[0].period);
-    return candidates;
-   };
-   const placeAll=remaining=>{
-    if(!remaining.length)return true;
-    if(++searchNodes>searchLimit)return false;
-    let selectedIndex=-1,selectedOptions=null;
-    for(let i=0;i<remaining.length;i++){
-     const options=candidateSlots(remaining[i]);
-     if(!options.length)return false;
-     if(!selectedOptions||options.length<selectedOptions.length||(options.length===selectedOptions.length&&remaining[i].length>remaining[selectedIndex].length)){selectedIndex=i;selectedOptions=options;if(options.length===1)break;}
-    }
-    const bundle=remaining[selectedIndex],nextRemaining=remaining.slice(0,selectedIndex).concat(remaining.slice(selectedIndex+1));
-    for(const slots of selectedOptions){
-     const added=[],loadSnapshots=[],doubleSnapshots=[],periodSnapshots=[];
-     for(const member of bundle.members){
-      const dailyLoad=dailyLoads.get(member.key),day=slots[0].weekday;
-      loadSnapshots.push({dailyLoad,day,previous:dailyLoad.get(day)||0});dailyLoad.set(day,(dailyLoad.get(day)||0)+bundle.length);
-      if(bundle.length===2){
-       const doubleKey=String(member.allocation.grade_level_id)+":"+(member.allocation.stream_id||"");
-       let doubleDays=doubleDayLoads.get(doubleKey);
-       if(!doubleDays){doubleDays=new Set();doubleDayLoads.set(doubleKey,doubleDays);}
-       doubleSnapshots.push({doubleDays,day,had:doubleDays.has(day)});
-       doubleDays.add(day);
+      if(other.allocation.grade_level_id===task.allocation.grade_level_id&&other.allocation.stream_id===task.allocation.stream_id&&other.sessionIndex===task.sessionIndex&&other.length===task.length&&parallelPairs.has([areaId,otherId].sort().join("|"))){
+       members.push(other);consumed.add(j);break;
       }
-      for(let slotIndex=0;slotIndex<slots.length;slotIndex++){const slot=slots[slotIndex],item={...member.allocation,...slot,lesson_session_id:member.sessionId,lesson_length:bundle.length,lesson_part:slotIndex+1};occupied.push({...item,weekday:item.weekday,start:item.start,end:item.end});groupPlanned.push(item);added.push(item);}
      }
-     for(const slot of slots){const previous=periodLoads.get(slot.period)||0;periodSnapshots.push({period:slot.period,previous});periodLoads.set(slot.period,previous+bundle.members.length);}
-     if(placeAll(nextRemaining))return true;
-     for(const snapshot of loadSnapshots)snapshot.dailyLoad.set(snapshot.day,snapshot.previous);
-     for(const snapshot of doubleSnapshots)if(!snapshot.had)snapshot.doubleDays.delete(snapshot.day);
-     for(const snapshot of periodSnapshots)snapshot.previous?periodLoads.set(snapshot.period,snapshot.previous):periodLoads.delete(snapshot.period);
-     groupPlanned.splice(groupPlanned.length-added.length,added.length);occupied.splice(occupied.length-added.length,added.length);
-     if(searchNodes>searchLimit)break;
     }
-    return false;
-   };
-   if(placeAll(bundles))planned.push(...groupPlanned);
-   else{
-    for(const task of groupTasks){
-     const covered=groupPlanned.some(item=>item.learning_area_id===task.allocation.learning_area_id&&item.grade_level_id===task.allocation.grade_level_id&&item.stream_id===task.allocation.stream_id&&item.period);
-     if(!covered)unplaced.push({grade:task.allocation.grade_name,stream:task.allocation.stream_name||"All streams",learningArea:task.allocation.area_name,session:task.sessionIndex+1,lessonPeriods:task.length,requiredWeeklyLessons:task.weekly});
+    consumed.add(i);
+    bundles.push({members,length:task.length,synchronized:members.length>1&&!!taskSyncGroup});
+   }
+  }
+  const groupPlanned=[];
+  let searchNodes=0;
+  const searchLimit=Math.max(100000,Math.min(250000,bundles.length*3000));
+  const candidateSlots=bundle=>{
+   const dailySlots=slotCache.get(scheduleProfileFor(bundle.members[0].allocation));let candidates=[];
+   for(const slot of dailySlots){
+    let candidate=[slot];
+    if(bundle.length===2){
+     const next=dailySlots.find(x=>x.weekday===slot.weekday&&x.period===slot.period+1&&x.start===slot.end);
+     if(!next)continue;
+     candidate=[slot,next];
     }
+    const distinctTeachers=bundle.synchronized||bundle.members.every((member,index)=>!member.allocation.staff_id||bundle.members.slice(0,index).every(other=>String(other.allocation.staff_id||"")!==String(member.allocation.staff_id)));
+    if(distinctTeachers&&candidate.every(x=>bundle.members.every(member=>canUse(member.allocation,x))))candidates.push(candidate);
+   }
+   // At most one double-lesson session per stream per weekday.
+   if(bundle.length===2){
+    candidates=candidates.filter(slots=>bundle.members.every(member=>{
+     const streamDayKey=String(member.allocation.grade_level_id)+":"+(member.allocation.stream_id||"");
+     return !(doubleDayLoads.get(streamDayKey)||new Set()).has(slots[0].weekday);
+    }));
+   }
+   const spreadScore=slots=>bundle.members.reduce((total,member)=>{
+    const loads=dailyLoads.get(member.key)||new Map(),day=slots[0].weekday,dayLoad=loads.get(day)||0;
+    const previous=loads.get(day-1)||0,next=loads.get(day+1)||0;
+    const sameAreaPeriod=groupPlanned.filter(x=>x.learning_area_id===member.allocation.learning_area_id&&x.grade_level_id===member.allocation.grade_level_id&&x.stream_id===member.allocation.stream_id&&slots.some(slot=>x.period===slot.period)).length;
+    const periodBalance=slots.reduce((sum,slot)=>sum+(periodLoads.get(slot.period)||0),0);
+    return total+dayLoad*100+sameAreaPeriod*35+(previous+next)*12+periodBalance;
+   },0);
+   candidates.sort((a,b)=>spreadScore(a)-spreadScore(b));
+   return candidates;
+  };
+  const placeAll=remaining=>{
+   if(!remaining.length)return true;
+   if(++searchNodes>searchLimit)return false;
+   let selectedIndex=-1,selectedOptions=null;
+   for(let i=0;i<remaining.length;i++){
+    const options=candidateSlots(remaining[i]);
+    if(!options.length)return false;
+    if(!selectedOptions||options.length<selectedOptions.length||(options.length===selectedOptions.length&&remaining[i].length>remaining[selectedIndex].length)){
+     selectedIndex=i;selectedOptions=options;
+     if(options.length===1)break;
+    }
+   }
+   const bundle=remaining[selectedIndex],nextRemaining=remaining.slice(0,selectedIndex).concat(remaining.slice(selectedIndex+1));
+   for(const slots of selectedOptions){
+    const added=[],loadSnapshots=[],doubleSnapshots=[],periodSnapshots=[];
+    for(const member of bundle.members){
+     const dailyLoad=dailyLoads.get(member.key),day=slots[0].weekday;
+     loadSnapshots.push({dailyLoad,day,previous:dailyLoad.get(day)||0});
+     dailyLoad.set(day,(dailyLoad.get(day)||0)+bundle.length);
+     if(bundle.length===2){
+      const doubleKey=String(member.allocation.grade_level_id)+":"+(member.allocation.stream_id||"");
+      let doubleDays=doubleDayLoads.get(doubleKey);
+      if(!doubleDays){doubleDays=new Set();doubleDayLoads.set(doubleKey,doubleDays);}
+      doubleSnapshots.push({doubleDays,day,had:doubleDays.has(day)});
+      doubleDays.add(day);
+     }
+     for(let slotIndex=0;slotIndex<slots.length;slotIndex++){
+      const slot=slots[slotIndex],item={...member.allocation,...slot,lesson_session_id:member.sessionId,lesson_length:bundle.length,lesson_part:slotIndex+1};
+      occupied.push({...item,weekday:item.weekday,start:item.start,end:item.end});
+      groupPlanned.push(item);added.push(item);
+     }
+    }
+    for(const slot of slots){
+     const previous=periodLoads.get(slot.period)||0;
+     periodSnapshots.push({period:slot.period,previous});
+     periodLoads.set(slot.period,previous+bundle.members.length);
+    }
+    if(placeAll(nextRemaining))return true;
+    for(const snapshot of loadSnapshots)snapshot.dailyLoad.set(snapshot.day,snapshot.previous);
+    for(const snapshot of doubleSnapshots)if(!snapshot.had)snapshot.doubleDays.delete(snapshot.day);
+    for(const snapshot of periodSnapshots)snapshot.previous?periodLoads.set(snapshot.period,snapshot.previous):periodLoads.delete(snapshot.period);
+    groupPlanned.splice(groupPlanned.length-added.length,added.length);
+    occupied.splice(occupied.length-added.length,added.length);
+    if(searchNodes>searchLimit)break;
+   }
+   return false;
+  };
+  if(placeAll(bundles))planned.push(...groupPlanned);
+  else{
+   for(const task of tasks){
+    unplaced.push({grade:task.allocation.grade_name,stream:task.allocation.stream_name||"All streams",learningArea:task.allocation.area_name,session:task.sessionIndex+1,lessonPeriods:task.length,requiredWeeklyLessons:task.weekly});
    }
   }
   if(unplaced.length){
