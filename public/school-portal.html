@@ -684,7 +684,7 @@ $("downloadLearnerCsvTemplate").addEventListener("click",async()=>{
   if(!gradeRows.length)throw new Error("No active classes are configured. Add or activate classes first.");
   const today=new Date(Date.now()+3*60*60*1000).toISOString().slice(0,10);
   const year=yearRows.find(x=>x.id===window.navstarCurrentAcademicYearId)||yearRows.find(x=>x.start_date<=today&&x.end_date>=today)||yearRows[0];
-  const scope=window.navstarBulkLearnerScope||{},headers=["first_name","middle_name","last_name","date_of_birth",...(!scope.stream?"stream":[] )];
+  const scope=window.navstarBulkLearnerScope||{},headers=["first_name","middle_name","last_name","date_of_birth",...(scope.stream?[]:["stream"])];
   const csvRows=[];
   csvRows.push(headers.map(()=> ""));
   const csv=[headers.join(","),...csvRows.map(row=>row.map(csvCell).join(","))].join("\r\n");
@@ -1941,7 +1941,7 @@ function printWorkloadReports(){
   let guardian={},attendance=[],results=[],docs=[];
   const jobs=await Promise.allSettled([api("/api/learner-guardians?learner_id="+encodeURIComponent(id)),apiGet("attendance-records"),apiGet("assessment-results"),api("/api/documents?schoolId="+encodeURIComponent(schoolId))]);
   if(jobs[0].status==="fulfilled")guardian=jobs[0].value.guardian||{};
-  if(jobs[1].status==="fulfilled")attendance=jobs[1].value.filter(x=>x.learner_id===id);
+  if(jobs[1].status==="fulfilled")attendance=jobs[1].value.filter(x=>x.learner_id===id);try{state.attendanceSessions=await apiGet("attendance-sessions")}catch{}
   if(jobs[2].status==="fulfilled")results=jobs[2].value.filter(x=>x.learner_id===id);
   if(jobs[3].status==="fulfilled")docs=jobs[3].value.records||[];
   document.getElementById("learnerProfileModal")?.remove();
@@ -1962,8 +1962,8 @@ function printWorkloadReports(){
   modal.addEventListener("click",e=>{if(e.target===modal||e.target.closest("[data-close-profile]"))modal.remove();const edit=e.target.closest("[data-edit-from-profile]");if(edit){modal.remove();const old=document.querySelector('[data-edit-learner="'+CSS.escape(id)+'"]');old?.click()}});
  }
  async function loadParents(){
-  const [guardians]=await Promise.all([apiGet("guardians")]);state.guardians=guardians;
-  host("parents").innerHTML=table(["Parent / guardian","Relationship","Phone","Email","National ID"],guardians.map(g=>'<tr><td><b>'+escv(g.title?g.title+" ":"")+escv(g.full_name)+'</b></td><td>'+escv(g.relationship)+'</td><td>'+escv(g.phone)+'</td><td>'+escv(g.email)+'</td><td>'+escv(g.national_id)+'</td></tr>'));
+  const gd=await api("/api/learner-guardians-directory?schoolId="+encodeURIComponent(schoolId));const guardians=gd.records||[];state.guardians=guardians;
+  host("parents").innerHTML=table(["Parent / guardian","Learner","Relationship","Phone","Email","Primary"],guardians.map(g=>'<tr><td><b>'+escv(g.title?g.title+" ":"")+escv(g.full_name)+'</b></td><td>'+escv(g.learner_name)+' · '+escv(g.admission_number)+'</td><td>'+escv(g.relationship)+'</td><td>'+escv(g.phone)+'</td><td>'+escv(g.email)+'</td><td>'+(Number(g.is_primary)===1?"Yes":"No")+'</td></tr>'));
  }
  async function loadAttendanceHistory(){
   const [sessions,records]=await Promise.all([apiGet("attendance-sessions"),apiGet("attendance-records")]);state.attendanceSessions=sessions;state.attendanceRecords=records;
