@@ -162,7 +162,7 @@ async function downloadTimetableVector(source,filename,mode){
   const o=pages[0],days=o.days||[],periods=o.periods||[],breaks=o.breaks||[],classes=o.classes||[],items=o.items||[],breaksByAfter=new Map();
   breaks.forEach(br=>{const n=Number(br.after_period)||0;if(!breaksByAfter.has(n))breaksByAfter.set(n,[]);breaksByAfter.get(n).push(br)});
   const timeline=[];(breaksByAfter.get(0)||[]).forEach(br=>timeline.push({break:br}));periods.forEach(p=>{timeline.push({period:p});(breaksByAfter.get(Number(p.number))||[]).forEach(br=>timeline.push({break:br}))});
-  const shortClassStream=c=>{const grade=String(c.stage_code||c.grade_code||c.grade_label||c.grade_name||"").match(/(Form|F|Grade|G)\\s*(\\d+)/i);const base=grade?(/^(Form|F)$/i.test(grade[1])?"F":"G")+grade[2]:String(c.grade_label||c.grade_name||"C").replace(/[^A-Za-z0-9]/g,"").slice(0,3).toUpperCase();const stream=String(c.stream_label||"").trim(),direction=stream.match(/north|south|east|west/i),suffix=direction?direction[0][0].toUpperCase():stream.replace(/[^A-Za-z]/g,"").slice(0,1).toUpperCase();return base+suffix};
+  const shortClassStream=c=>{const source=[c.stage_code,c.grade_code,c.grade_label,c.grade_name,c.class_name].filter(Boolean).join(" "),grade=source.match(/(?:Form|F|Grade|G)\s*(\d+)/i)||source.match(/\b(\d{1,2})\b/),base=grade?"f"+(grade[1]||grade[2]):"f",stream=String(c.stream_label||c.stream_name||"").trim(),direction=stream.match(/north|south|east|west/i),suffix=direction?direction[0][0].toLowerCase():stream.replace(/[^A-Za-z]/g,"").slice(0,1).toLowerCase();return base+suffix};
   const baseFont=Math.max(6,Math.min(11,11-classes.length*.045-timeline.length*.12));
   days.forEach((day,dayIndex)=>{
    if(dayIndex>0)doc.addPage("a4","landscape");
@@ -173,7 +173,7 @@ async function downloadTimetableVector(source,filename,mode){
      if(slot.break){const br=slot.break,label=String(br.label||br.type||"BREAK").toUpperCase(),mins=Number(br.duration_minutes||0);row.push({content:Array.from(label).join("\n")+(mins?"\n"+mins+" MIN":""),styles:{fontStyle:"bold",fontSize:Math.max(5,baseFont-1),fillColor:[239,242,247],textColor:ink}});return}
      const p=slot.period,found=items.filter(x=>Number(x.weekday)===Number(day.value)&&Number(x.period)===Number(p.number)&&String(x._class_key||"")===String(c.key));
      if(!found.length){row.push("—");return}
-     row.push(found.map(x=>[x.learning_area_code||x.code||x.learning_area||"Learning area",x.teacher_code||x.teacher||x.teacher_name||""].filter(Boolean).join("\n")).join("\n"));
+     const cellParts=[],seenSimultaneous=new Set();found.forEach(x=>{const group=String(x.simultaneous_group||"");if(group){if(seenSimultaneous.has(group))return;seenSimultaneous.add(group);const members=found.filter(y=>String(y.simultaneous_group||"")===group),teacherCode=[...new Set(members.map(y=>String(y.teacher_code||"").trim()).filter(Boolean))][0]||"",areaCode=[...new Set(members.map(y=>String(y.learning_area_code||y.code||y.learning_area||"").trim()).filter(Boolean))][0]||"—";cellParts.push([teacherCode,areaCode].filter(Boolean).join("\n"));return;}cellParts.push([x.learning_area_code||x.code||x.learning_area||"Learning area",x.teacher_code||x.teacher||x.teacher_name||""].filter(Boolean).join("\n"));});row.push({content:cellParts.join("\n"),styles:{fontSize:8,halign:"center",valign:"middle"}});
     });
     return row;
    });
