@@ -193,43 +193,70 @@ export async function onRequestPost({request,env}){
   // reserve the same slot in every selected stream, while lessons in other
   // streams remain free to use their own slots. A single global search avoids
   // an early stream/group consuming the only viable slot for a later group.
+  // Build bundles with indexed buckets. The previous nested scan compared
+  // every task with every later task in a group (quadratic for large schools),
+  // which could exhaust the Worker before the bounded solver even started.
+  const syncGroupByArea=new Map();
+  for(let index=0;index<synchronizedLearningAreas.length;index++){
+   const group=synchronizedLearningAreas[index];
+   for(const areaId of group.learning_area_ids)syncGroupByArea.set(group.grade_level_id+"|"+areaId,index);
+  }
+  const syncIndexFor=allocation=>{
+   const index=syncGroupByArea.get(String(allocation.grade_level_id)+"|"+String(allocation.learning_area_id));
+   if(index===undefined)return -1;
+   const group=synchronizedLearningAreas[index],streamId=String(allocation.stream_id||"");
+   return !group.stream_ids.length||group.stream_ids.includes(streamId)?index:-1;
+  };
+  const parallelPartners=new Map();
+  for(const pair of parallelPairs){
+   const [left,right]=pair.split("|");
+   if(!parallelPartners.has(left))parallelPartners.set(left,new Set());
+   if(!parallelPartners.has(right))parallelPartners.set(right,new Set());
+   parallelPartners.get(left).add(right);parallelPartners.get(right).add(left);
+  }
   const taskGroups=new Map();
   for(const task of tasks){
-   const taskGrade=String(task.allocation.grade_level_id),taskStream=String(task.allocation.stream_id||"");
-   const syncGroup=synchronizedLearningAreas.find(group=>group.grade_level_id===taskGrade&&group.learning_area_ids.includes(String(task.allocation.learning_area_id))&&(!group.stream_ids.length||group.stream_ids.includes(taskStream)));
-   const groupKey=taskGrade+":"+(syncGroup?"synchronous:"+synchronizedLearningAreas.indexOf(syncGroup):taskStream);
+   const grade=String(task.allocation.grade_level_id),stream=String(task.allocation.stream_id||""),syncIndex=syncIndexFor(task.allocation);
+   const groupKey=grade+":"+(syncIndex>=0?"synchronous:"+syncIndex:stream);
    if(!taskGroups.has(groupKey))taskGroups.set(groupKey,[]);
-   taskGroups.get(groupKey).push(task);
+   taskGroups.get(groupKey).push({task,syncIndex});
   }
   const bundles=[];
   for(const groupTasks of taskGroups.values()){
-   const consumed=new Set();
-   for(let i=0;i<groupTasks.length;i++){
-    if(consumed.has(i))continue;
-    const task=groupTasks[i],areaId=String(task.allocation.learning_area_id),members=[];
-    const taskSyncGroup=synchronizedLearningAreas.find(group=>group.grade_level_id===String(task.allocation.grade_level_id)&&group.learning_area_ids.includes(areaId)&&(!group.stream_ids.length||group.stream_ids.includes(String(task.allocation.stream_id||""))));
-    members.push(task);
-    if(taskSyncGroup){
-     const syncIndex=synchronizedLearningAreas.indexOf(taskSyncGroup);
-     for(let j=i+1;j<groupTasks.length;j++){
-      if(consumed.has(j))continue;
-      const other=groupTasks[j];
-      const otherSync=synchronizedLearningAreas.find(group=>group.grade_level_id===String(other.allocation.grade_level_id)&&group.learning_area_ids.includes(String(other.allocation.learning_area_id))&&(!group.stream_ids.length||group.stream_ids.includes(String(other.allocation.stream_id||""))));
-      if(otherSync&&synchronizedLearningAreas.indexOf(otherSync)===syncIndex&&String(other.allocation.grade_level_id)===String(task.allocation.grade_level_id)&&other.sessionIndex===task.sessionIndex&&other.length===task.length&&(!taskSyncGroup.stream_ids.length||taskSyncGroup.stream_ids.includes(String(other.allocation.stream_id||"")))){
-       members.push(other);consumed.add(j);
-      }
-     }
+   const syncBuckets=new Map(),ordinaryBuckets=new Map();
+   for(const item of groupTasks){
+    const task=item.task,areaId=String(task.allocation.learning_area_id),sessionKey=String(task.sessionIndex)+":"+String(task.length);
+    if(item.syncIndex>=0){
+     const key=String(item.syncIndex)+"|"+sessionKey;
+     if(!syncBuckets.has(key))syncBuckets.set(key,[]);
+     syncBuckets.get(key).push(task);
     }else{
-     for(let j=i+1;j<groupTasks.length;j++){
-      if(consumed.has(j))continue;
-      const other=groupTasks[j],otherId=String(other.allocation.learning_area_id);
-      if(other.allocation.grade_level_id===task.allocation.grade_level_id&&other.allocation.stream_id===task.allocation.stream_id&&other.sessionIndex===task.sessionIndex&&other.length===task.length&&parallelPairs.has([areaId,otherId].sort().join("|"))){
-       members.push(other);consumed.add(j);break;
+     const key=sessionKey+"|"+areaId;
+     if(!ordinaryBuckets.has(key))ordinaryBuckets.set(key,[]);
+     ordinaryBuckets.get(key).push(task);
+    }
+   }
+   const consumed=new Set();
+   for(const item of groupTasks){
+    const task=item.task;
+    if(consumed.has(task))continue;
+    const areaId=String(task.allocation.learning_area_id),sessionKey=String(task.sessionIndex)+":"+String(task.length);
+    let members=[task];
+    if(item.syncIndex>=0){
+     const bucket=syncBuckets.get(String(item.syncIndex)+"|"+sessionKey)||[];
+     members=bucket;
+    }else{
+     const partners=parallelPartners.get(areaId);
+     if(partners){
+      for(const partnerId of partners){
+       const bucket=ordinaryBuckets.get(sessionKey+"|"+partnerId);
+       const other=bucket?.find(candidate=>!consumed.has(candidate));
+       if(other){members.push(other);break;}
       }
      }
     }
-    consumed.add(i);
-    bundles.push({members,length:task.length,synchronized:members.length>1&&!!taskSyncGroup});
+    for(const member of members)consumed.add(member);
+    bundles.push({members,length:task.length,synchronized:members.length>1&&item.syncIndex>=0});
    }
   }
   const groupPlanned=[];
