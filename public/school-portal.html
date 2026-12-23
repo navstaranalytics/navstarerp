@@ -2480,7 +2480,7 @@ $("overview").addEventListener("click",e=>{const b=eventClosest(e, "[data-quick-
  const host=k=>$("learnerPanel_"+k);
  const empty=(msg)=>'<div class="empty">'+escv(msg)+'</div>';
  const table=(heads,rows)=>rows.length?'<div class="tablewrap"><table><thead><tr>'+heads.map(x=>'<th>'+x+'</th>').join("")+'</tr></thead><tbody>'+rows.join("")+'</tbody></table></div>':empty("No matching records were found.");
- const loadBase=async()=>{const [students,enrollments,years,grades,streams]=await Promise.all(["learners","enrollments","years","grades","streams"].map(apiGet));Object.assign(state,{learners,enrollments,years,grades,streams});};
+ const loadBase=async()=>{const [students,enrollments,years,grades,streams]=await Promise.all(["learners","enrollments","years","grades","streams"].map(apiGet));Object.assign(state,{students:learners,learners,enrollments,years,grades,streams});};
  const currentEnrolment=l=>state.enrollments.filter(e=>e.learner_id===l.id&&e.status==="active").sort((a,b)=>String(b.enrolled_at||"").localeCompare(String(a.enrolled_at||"")))[0];
  const gradeName=id=>state.grades.find(g=>g.id===id)?.stage_name||state.grades.find(g=>g.id===id)?.stage_code||"—";
  const streamName=id=>state.streams.find(x=>x.id===id)?.name||"—";
