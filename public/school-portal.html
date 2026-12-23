@@ -859,11 +859,11 @@ try{if(bulkYear&&bulkCurriculum&&bulkGrade&&bulkStream&&bulkPath){
   const path=bulkPath.value;
   const items=path==="none"?gradeRows.filter(g=>!admissionGradeUsesPathways(g)):path?gradeRows.filter(g=>admissionGradeUsesPathways(g)):[];
   setBulk(bulkGrade,items,g=>schoolGradeLabel(g)+" · "+(g.curriculum||"Curriculum"),"Select class");
-  bulkGrade.disabled=!path||!items.length;
+  bulkGrade.disabled=!path;
   bulkStream.innerHTML='<option value="">Select class first</option>';bulkStream.disabled=true;
   bulkAreaHost.innerHTML='<span class="muted">Choose a class to load its learning areas.</span>';
   bulkCurriculum.value="";
-  if(path&&!items.length)bulkGrade.innerHTML='<option value="">No classes configured for this pathway</option>';
+  if(path&&!items.length)bulkGrade.innerHTML='<option value="">No active classes available — check school class setup</option>';
  };
  const updateBulkStream=()=>{
   const g=gradeRows.find(x=>x.id===bulkGrade.value),path=bulkPath.value,uses=admissionGradeUsesPathways(g);
