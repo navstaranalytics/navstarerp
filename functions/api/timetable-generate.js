@@ -76,8 +76,10 @@ export async function onRequestPost({request,env}){
   for(const grade of grades){
    const matchingAreas=allAreas.filter(area=>String(area.curriculum||"").trim().toLowerCase()===String(grade.curriculum||"").trim().toLowerCase()&&String(area.stage_code||"").trim().toLowerCase()===String(grade.stage_code||"").trim().toLowerCase());
    const gradeClasses=classRows.filter(c=>c.grade_level_id===grade.id);
-   const targets=combinedClassTimetable?[null]:gradeClasses.map(c=>({id:c.stream_id,name:(streamRows.results||[]).find(st=>st.id===c.stream_id)?.name||"Stream"}));
+   const targets=combinedClassTimetable?[null]:gradeClasses.map(c=>(streamRows.results||[]).find(st=>st.id===c.stream_id)).filter(Boolean);
    for(const area of matchingAreas)for(const stream of targets){
+    if(stream&&!streamSupportsArea(stream,area))continue;
+    if(!stream&&areaPaths(area).length)continue;
     const resolved=resolveTeacher(grade,area,stream?.id||null);
     if(resolved.conflict)allocationConflicts.push({class:grade.grade_name,stream:stream?.name||"All streams",learningArea:area.name,teachers:resolved.conflict});
     const chosen=resolved.teacher||null;
