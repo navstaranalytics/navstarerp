@@ -226,11 +226,11 @@ export async function onRequestPost({request,env}){
    }
   }
   const groupPlanned=[];
-  let searchNodes=0;
+  let searchNodes=0,searchTimedOut=false;
   // Bound synchronous backtracking so large school timetables cannot exhaust
   // the Cloudflare Worker CPU budget and return an opaque 1101/empty response.
-  const searchLimit=Math.max(180,Math.min(900,bundles.length*5));
-  const searchDeadline=Date.now()+2500;
+  const searchLimit=Math.max(240,Math.min(1600,bundles.length*6));
+  const searchDeadline=Date.now()+3000;
   const candidateSlots=bundle=>{
    const dailySlots=slotCache.get(scheduleProfileFor(bundle.members[0].allocation));let candidates=[];
    for(const slot of dailySlots){
