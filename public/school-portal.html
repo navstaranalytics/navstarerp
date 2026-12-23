@@ -857,7 +857,7 @@ try{if(bulkYear&&bulkCurriculum&&bulkGrade&&bulkStream&&bulkPath){
  const resetBulkClass=()=>{bulkGrade.innerHTML='<option value="">Select pathway first</option>';bulkGrade.disabled=true;bulkStream.innerHTML='<option value="">Select class first</option>';bulkStream.disabled=true;bulkAreaHost.innerHTML='<span class="muted">Choose a pathway and class to load the matching learning areas.</span>';};
  const updateBulkGrade=()=>{
   const path=bulkPath.value;
-  const items=path==="none"?gradeRows.filter(g=>!schoolGradeUsesCbePathways(g)):path?gradeRows.filter(g=>schoolGradeUsesCbePathways(g)&&streamRows.some(st=>String(st.grade_level_id)===String(g.id)&&Number(st.is_active??1)!==0&&String(st.status||"active").toLowerCase()==="active"&&streamSupportsPath(st,path))):[];
+  const items=path==="none"?gradeRows.filter(g=>!schoolGradeUsesCbePathways(g)):path?gradeRows.filter(g=>schoolGradeUsesCbePathways(g)):[];
   setBulk(bulkGrade,items,g=>schoolGradeLabel(g)+" · "+(g.curriculum||"Curriculum"),"Select class");
   bulkGrade.disabled=!path||!items.length;
   bulkStream.innerHTML='<option value="">Select class first</option>';bulkStream.disabled=true;
@@ -892,7 +892,7 @@ window.currentSchoolGrades=gradeRows;window.currentAdmissionStreams=streamRows;
 const pathwayNorm=v=>String(v||"").toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g," ").trim();
 const refreshAdmissionGrades=()=>{
  const path=individualPath.value;
- const eligible=path==="none"?gradeRows.filter(g=>!schoolGradeUsesCbePathways(g)):path?gradeRows.filter(g=>schoolGradeUsesCbePathways(g)&&streamRows.some(st=>String(st.grade_level_id)===String(g.id)&&Number(st.is_active??1)!==0&&String(st.status||"active").toLowerCase()==="active"&&streamSupportsPath(st,path))):[];
+ const eligible=path==="none"?gradeRows.filter(g=>!schoolGradeUsesCbePathways(g)):path?gradeRows.filter(g=>schoolGradeUsesCbePathways(g)):[];
  setOptions(gradeSelect,eligible,g=>schoolGradeLabel(g)+" · "+(g.curriculum||"Curriculum"),"Select class");
  gradeSelect.disabled=!path||!eligible.length;
  if(path&&!eligible.length)gradeSelect.innerHTML='<option value="">No classes configured for this pathway</option>';
