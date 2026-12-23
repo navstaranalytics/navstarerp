@@ -1571,7 +1571,7 @@ async function loadTimetableWorkloadViews(){
  await loadTeacherWorkloads();
  const report=window.currentWorkloadReport;if(!report){if(summary)summary.textContent="Workload data could not be loaded. Refresh and try again.";return}
  if(summary){const t=report.totals;summary.innerHTML="<b>Weekly totals:</b> "+t.required+" required lessons · "+t.allocated+" allocated lessons · "+t.unassigned+" lessons without a teacher."}
- if(teacher){const rows=report.teacherRows.flatMap(t=>t.assignments.map(a=>({teacher:t.name,staffNo:t.staffNo,total:t.total,...a})));teacher.innerHTML=rows.length?'<table><thead><tr><th>Teacher</th><th>Staff No.</th><th>Total / week</th><th>Class</th><th>Stream</th><th>Learning area</th><th>Lessons / week</th><th>Term</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.teacher)+'</td><td>'+esc(x.staffNo||"—")+'</td><td><b>'+x.total+'</b></td><td>'+esc(x.className)+'</td><td>'+esc(x.stream)+'</td><td>'+esc(x.area)+'</td><td>'+x.weekly+'</td><td>'+esc(x.term)+'</td></tr>').join("")+'</tbody></table>':'<div class="empty">No teacher allocations found.</div>'}
+ if(teacher){const rows=report.teacherRows.flatMap(t=>t.assignments.length?t.assignments.map(a=>({teacher:t.name,staffNo:t.staffNo,total:t.total,...a})):[{teacher:t.name,staffNo:t.staffNo,total:0,year:"—",term:"—",className:"—",stream:"—",area:"No lesson allocations",weekly:0,double:0,pathway:"—"}]);teacher.innerHTML=rows.length?'<table><thead><tr><th>Teacher</th><th>Staff No.</th><th>Total / week</th><th>Class</th><th>Stream</th><th>Learning area</th><th>Lessons / week</th><th>Term</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.teacher)+'</td><td>'+esc(x.staffNo||"—")+'</td><td><b>'+x.total+'</b></td><td>'+esc(x.className)+'</td><td>'+esc(x.stream)+'</td><td>'+esc(x.area)+'</td><td>'+x.weekly+'</td><td>'+esc(x.term)+'</td></tr>').join("")+'</tbody></table>':'<div class="empty">No teacher allocations found.</div>'}
  if(classes){const rows=report.classRows;classes.innerHTML=rows.length?'<table><thead><tr><th>Class</th><th>Stream</th><th>Learning area</th><th>Teacher allocation</th><th>Lessons / week</th><th>Double lessons</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.className)+'</td><td>'+esc(x.stream)+'</td><td>'+esc(x.area)+'</td><td>'+esc(x.teacher)+'</td><td><b>'+x.weekly+'</b></td><td>'+x.double+'</td></tr>').join("")+'</tbody></table>':'<div class="empty">No class workload records found.</div>'}
 }
 async function loadTimetableAllocatedViews(){
@@ -1579,12 +1579,14 @@ async function loadTimetableAllocatedViews(){
  host.innerHTML='<div class="empty">Loading learning-area allocations…</div>';
  await loadTeacherWorkloads();
  const rows=window.currentWorkloadReport?.classRows||[];
- host.innerHTML=rows.length?'<table><thead><tr><th>Class / Grade</th><th>Stream</th><th>Learning area</th><th>Assigned teacher</th><th>Lessons / week</th><th>Double lessons / week</th><th>Status</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.className)+'</td><td>'+esc(x.stream)+'</td><td><b>'+esc(x.area)+'</b></td><td>'+esc(x.teacher)+'</td><td>'+x.weekly+'</td><td>'+x.double+'</td><td>'+ (x.assigned?'<span class="badge success">Allocated</span>':'<span class="badge warning">Unassigned</span>')+'</td></tr>').join("")+'</tbody></table>':'<div class="empty">No curriculum learning areas were found for the registered classes.</div>';
+ host.innerHTML=rows.length?'<table><thead><tr><th>Class / Grade</th><th>Stream</th><th>Learning area</th><th>Assigned teacher</th><th>Lessons / week</th><th>Double lessons / week</th><th>Status</th><th>Action</th></tr></thead><tbody>'+rows.map(x=>'<tr><td>'+esc(x.className)+'</td><td>'+esc(x.stream)+'</td><td><b>'+esc(x.area)+'</b></td><td>'+esc(x.teacher)+'</td><td>'+x.weekly+'</td><td>'+x.double+'</td><td>'+(x.assigned?'<span class="badge success">Allocated</span>':'<span class="badge warning">Unassigned</span>')+'</td><td>'+(x.allocationId?'<button class="btn" type="button" data-edit-workload-allocation="'+esc(x.allocationId)+'">Edit</button>':'<span class="muted">Assign from Teacher Allocations</span>')+'</td></tr>').join("")+'</tbody></table>':'<div class="empty">No curriculum learning areas were found for the registered classes.</div>';
 }
+
 $("timetableSectionTabs")?.addEventListener("click",e=>{const b=eventClosest(e,"[data-timetable-section]");if(b)activateTimetableSection(b.dataset.timetableSection)});
 $("refreshTimetableWorkload")?.addEventListener("click",loadTimetableWorkloadViews);
 $("generateTimetableWorkloadReport")?.addEventListener("click",async()=>{await loadTimetableWorkloadViews();if(window.currentWorkloadReport){printWorkloadReports();message("timetableWorkloadNotice","Workload report prepared for printing / PDF.")}});
 $("refreshTimetableAllocated")?.addEventListener("click",loadTimetableAllocatedViews);
+document.addEventListener("click",e=>{const b=eventClosest(e,"[data-edit-workload-allocation]");if(!b)return;const id=b.dataset.editWorkloadAllocation,nav=document.querySelector('[data-view="allocations"]');if(!nav)return;nav.click();setTimeout(async()=>{allocationTab("subjects");await loadAllocations();const edit=document.querySelector('[data-edit-allocation="'+CSS.escape(id)+'"]');if(edit)edit.click();},150);});
 
 $("timetableRefresh").addEventListener("click",loadTimetable);
 $("clearTimetable").addEventListener("click",()=>{const f=$("timetableForm");f.reset();f.elements.id.value="";$("saveTimetable").textContent="Add lesson"});
@@ -2129,23 +2131,23 @@ async function loadTeacherWorkloads(){
  host.innerHTML='<div class="empty">Loading teacher workloads…</div>';classHost.innerHTML='<div class="empty">Loading class workloads…</div>';if(summary)summary.textContent="Calculating school workload totals…";
  try{
   const [alloc,staff,years,terms,grades,streams,areas,classes]=await Promise.all(["teacher-allocations","staff","years","terms","grades","streams","learning-areas","classes"].map(n=>api("/api/data/"+n+"?schoolId="+encodeURIComponent(schoolId))));
-  const workloadStaffRows=staff.records||[],yearRows=years.records||[],termRows=terms.records||[],gradeRows=(grades.records||[]).filter(schoolGradeEnabledForSchool),streamRows=streams.records||[],areaRows=(areas.records||[]).filter(a=>Number(a.is_active)!==0),classRecords=(classes.records||[]).filter(c=>c.status==="active"&&gradeRows.some(g=>g.id===c.grade_level_id)),allAllocations=alloc.records||[];
+  const workloadStaffRows=staff.records||[],yearRows=years.records||[],termRows=terms.records||[],gradeRows=(grades.records||[]).filter(schoolGradeEnabledForSchool),streamRows=streams.records||[],areaRows=(areas.records||[]).filter(a=>Number(a.is_active)!==0),classRecords=(classes.records||[]).filter(c=>String(c.status||"active").toLowerCase()==="active"&&gradeRows.some(g=>String(g.id)===String(c.grade_level_id))),allAllocations=alloc.records||[];
   const norm=v=>String(v||"").toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g," ").trim();
   const areaPaths=a=>{let v=a.pathway;if(typeof v==="string"&&v.trim().startsWith("[")){try{v=JSON.parse(v)}catch{}}return (Array.isArray(v)?v:(v?[v]:[])).map(norm).filter(Boolean)};
-  const weekly=a=>Math.max(0,Number(a.weekly_lessons)||0),classRows=[],teacherMap=new Map(),activeTeachers=workloadStaffRows.filter(t=>Number(t.is_teacher)===1&&t.employment_status==="active");
+  const weekly=a=>Math.max(0,Number(a.weekly_lessons)||0),classRows=[],teacherMap=new Map(),activeTeachers=workloadStaffRows.filter(t=>Number(t.is_teacher)===1&&String(t.employment_status||t.status||"active").toLowerCase()==="active");
   for(const t of activeTeachers)teacherMap.set(t.id,{teacher:t,lessons:0,assignments:[]});
   const resolve=(c,area,termId)=>{
    const paths=areaPaths(area);
-   let rows=allAllocations.filter(a=>a.school_id===schoolId&&a.academic_year_id===c.academic_year_id&&a.grade_level_id===c.grade_level_id&&a.learning_area_id===area.id&&(!a.stream_id||a.stream_id===c.stream_id)&&(!paths.length?!a.pathway:paths.includes(norm(a.pathway))));
+   let rows=allAllocations.filter(a=>String(a.school_id)===String(schoolId)&&String(a.academic_year_id)===String(c.academic_year_id)&&String(a.grade_level_id)===String(c.grade_level_id)&&String(a.learning_area_id)===String(area.id)&&(!a.stream_id||a.stream_id===c.stream_id)&&(!paths.length?!a.pathway:paths.includes(norm(a.pathway))));
    if(termId){const exactTerm=rows.filter(a=>a.term_id===termId);rows=exactTerm.length?exactTerm:rows.filter(a=>!a.term_id)}else rows=rows.filter(a=>!a.term_id);
    const exactStream=rows.filter(a=>a.stream_id===c.stream_id);rows=exactStream.length?exactStream:rows.filter(a=>!a.stream_id);
    return [...new Map(rows.map(a=>[String(a.staff_id),a])).values()];
   };
   const totalsByClassArea=new Map();
   for(const c of classRecords){
-   const grade=gradeRows.find(g=>g.id===c.grade_level_id);if(!grade)continue;
+   const grade=gradeRows.find(g=>String(g.id)===String(c.grade_level_id));if(!grade)continue;
    const matched=areaRows.filter(a=>String(a.curriculum||"").toLowerCase()===String(grade.curriculum||"").toLowerCase()&&String(a.stage_code||"").toLowerCase()===String(grade.stage_code||"").toLowerCase());
-   const classTerms=termRows.filter(t=>t.academic_year_id===c.academic_year_id),termsToCheck=classTerms.length?classTerms:[null];
+   const classTerms=termRows.filter(t=>String(t.academic_year_id)===String(c.academic_year_id)),termsToCheck=classTerms.length?classTerms:[null];
    for(const area of matched){
     const key=[c.academic_year_id,c.grade_level_id,c.stream_id,area.id].join("|");totalsByClassArea.set(key,weekly(area));
     const outcomes=[];
@@ -2154,13 +2156,13 @@ async function loadTeacherWorkloads(){
      if(matches.length>1){outcomes.push(termName+": Allocation conflict");continue}
      const match=matches[0]||null,teacher=match?workloadStaffRows.find(t=>t.id===match.staff_id):null,teacherName=teacher?.full_name||teacher?.staff_number||"Unassigned";
      outcomes.push(termName+": "+teacherName);
-     if(match&&teacherMap.has(match.staff_id)){
-      const target=teacherMap.get(match.staff_id),dedupe=[c.academic_year_id,c.grade_level_id,c.stream_id,area.id,term?.id||"all"].join("|");
+     if(match&&teacherMap.has(String(match.staff_id))){
+      const target=teacherMap.get(String(match.staff_id)),dedupe=[c.academic_year_id,c.grade_level_id,c.stream_id,area.id,term?.id||"all"].join("|");
       if(!target.assignments.some(x=>x._key===dedupe)){target.lessons+=count;target.assignments.push({_key:dedupe,year:yearRows.find(x=>x.id===c.academic_year_id)?.name||"—",term:termName,className:String(grade.stage_name||grade.stage_code||"Class"),stream:streamRows.find(x=>x.id===c.stream_id)?.name||"All streams",area:area.name||"—",weekly:count,double:Number(area.double_lessons_per_week)||0,pathway:match.pathway||"All"});}
      }
     }
     const conflict=outcomes.some(x=>x.endsWith("Allocation conflict")),assigned=outcomes.some(x=>!x.endsWith("Unassigned")&&!x.endsWith("Allocation conflict"));
-    classRows.push({year:yearRows.find(x=>x.id===c.academic_year_id)?.name||"—",className:String(grade.stage_name||grade.stage_code||"Class"),stream:streamRows.find(x=>x.id===c.stream_id)?.name||"All streams",area:area.name||"—",weekly:weekly(area),double:Number(area.double_lessons_per_week)||0,teacher:outcomes.join(" · "),assigned,conflict,pathway:areaPaths(area).join(", ")||"All"});
+    classRows.push({year:yearRows.find(x=>x.id===c.academic_year_id)?.name||"—",className:String(grade.stage_name||grade.stage_code||"Class"),stream:streamRows.find(x=>x.id===c.stream_id)?.name||"All streams",area:area.name||"—",weekly:weekly(area),double:Number(area.double_lessons_per_week)||0,teacher:outcomes.join(" · "),allocationId:resolve(c,area,termsToCheck[0]?.id||null)[0]?.id||null,assigned,conflict,pathway:areaPaths(area).join(", ")||"All"});
    }
   }
   const teacherRows=[...teacherMap.values()].map(x=>({name:x.teacher.full_name||x.teacher.staff_number||"Teacher",staffNo:x.teacher.staff_number||"",total:x.lessons,assignments:x.assignments.map(({_key,...a})=>a)}));
