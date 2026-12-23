@@ -271,7 +271,28 @@ export async function onRequestPost({request,env}){
     const classLoad=classDayLoads.get(classKey)||new Map(),classToday=classLoad.get(day)||0,classAdjacent=(classLoad.get(day-1)||0)+(classLoad.get(day+1)||0);
     const doubleDays=doubleDayLoads.get(classKey)||new Set(),alreadyDouble=doubleDays.has(day)?1:0;
     const periodBalance=slots.reduce((sum,slot)=>sum+(periodLoads.get(slot.period)||0),0);
-    const rule=dailyDistributionRules.find(item=>item.grade_level_id===String(member.allocation.grade_level_id)&&item.learning_area_id===String(member.allocation.learning_area_id)&&(!item.stream_ids.length||item.stream_ids.includes(String(member.allocation.stream_id||""))));const target=rule?rule.target_sessions_per_day:1;const overTarget=Math.max(0,sessionLoad+1-target);const areaId=String(member.allocation.learning_area_id),streamId=String(member.allocation.stream_id||""),gradeId=String(member.allocation.grade_level_id);const sequenceBonus=preferredSubjectSequences.reduce((bonus,pair)=>{if(pair.grade_level_id!==gradeId||(pair.stream_ids.length&&!pair.stream_ids.includes(streamId)))return bonus;const sameClass=(classOccupancy.get(String(day)+"|"+gradeId)||[]).filter(row=>String(row.stream_id||"")===streamId);const previousArea=sameClass.some(row=>Number(row.period)===Number(slots[0].period)-1&&String(row.learning_area_id)===pair.from_learning_area_id);const nextArea=sameClass.some(row=>Number(row.period)===Number(slots[0].period)+slots.length&&String(row.learning_area_id)===pair.to_learning_area_id);return bonus+((areaId===pair.to_learning_area_id&&previousArea)||(areaId===pair.from_learning_area_id&&nextArea)?-1800:0);},0);return total+sequenceBonus+overTarget*2400+sessionLoad*5000+dayLoad*100+(previous+next)*12+classToday*45+classAdjacent*18+alreadyDouble*10000+periodBalance;
+     const rule=dailyDistributionRules.find(item=>item.grade_level_id===String(member.allocation.grade_level_id)&&item.learning_area_id===String(member.allocation.learning_area_id)&&(!item.stream_ids.length||item.stream_ids.includes(String(member.allocation.stream_id||""))));
+     const target=rule?rule.target_sessions_per_day:1;
+     const overTarget=Math.max(0,sessionLoad+1-target);
+     const areaId=String(member.allocation.learning_area_id),streamId=String(member.allocation.stream_id||""),gradeId=String(member.allocation.grade_level_id);
+     // Spread each learning area's weekly sessions across teaching days before allowing adjacent-day repeats.
+     const teachingDays=[...new Set((slotCache.get(scheduleProfileFor(member.allocation))||[]).map(x=>x.weekday))].sort((x,y)=>x-y);
+     const dayPosition=new Map(teachingDays.map((value,index)=>[value,index]));
+     const scheduledDays=[...(dailySessionCounts.get(member.key)||new Map()).entries()].filter(([,count])=>count>0).map(([value])=>dayPosition.get(Number(value))).filter(value=>value!==undefined);
+     const candidatePosition=dayPosition.get(Number(day));
+     const nearestGap=scheduledDays.length?Math.min(...scheduledDays.map(value=>Math.abs(value-candidatePosition))):teachingDays.length;
+     const weeklySessions=Math.max(1,member.weekly-(b.relax_double_lessons===true?0:Math.max(0,Math.min(7,Math.floor(Number(member.allocation.double_lessons_per_week)||0)))));
+     const idealGap=teachingDays.length/Math.max(1,weeklySessions);
+     const spacingPenalty=scheduledDays.length?Math.max(0,idealGap-nearestGap)*3000:0;
+     const adjacentRepeat=scheduledDays.some(value=>Math.abs(value-candidatePosition)===1)?1:0;
+     const sequenceBonus=preferredSubjectSequences.reduce((bonus,pair)=>{
+      if(pair.grade_level_id!==gradeId||(pair.stream_ids.length&&!pair.stream_ids.includes(streamId)))return bonus;
+      const sameClass=(classOccupancy.get(String(day)+"|"+gradeId)||[]).filter(row=>String(row.stream_id||"")===streamId);
+      const previousArea=sameClass.some(row=>Number(row.period)===Number(slots[0].period)-1&&String(row.learning_area_id)===pair.from_learning_area_id);
+      const nextArea=sameClass.some(row=>Number(row.period)===Number(slots[0].period)+slots.length&&String(row.learning_area_id)===pair.to_learning_area_id);
+      return bonus+((areaId===pair.to_learning_area_id&&previousArea)||(areaId===pair.from_learning_area_id&&nextArea)?-900:0);
+     },0);
+     return total+sequenceBonus+spacingPenalty+adjacentRepeat*7000+overTarget*2400+sessionLoad*5000+dayLoad*100+(previous+next)*12+classToday*45+classAdjacent*18+alreadyDouble*10000+periodBalance;
    },0);
    candidates.sort((a,b)=>spreadScore(a)-spreadScore(b));
    return candidates;
