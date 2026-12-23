@@ -230,8 +230,13 @@ export async function onRequestPost({request,env}){
   // The solver now examines only a bounded candidate window at each node.
   // Allow enough nodes for normal whole-school timetables while keeping a
   // hard ceiling so pathological configurations cannot exhaust the Worker.
-  const searchLimit=Math.max(240,Math.min(520,bundles.length*5));
-  const searchDeadline=Date.now()+3500;
+  // The former 240–520 node / 3.5 second ceiling was too small for a
+  // whole-school timetable: it could stop while valid placements remained,
+  // especially when synchronized subjects produced many shared bundles.
+  // Scale the backtracking budget to the actual number of shared lesson
+  // blocks, while retaining a hard wall-clock ceiling for Worker safety.
+  const searchLimit=Math.max(2400,Math.min(16000,bundles.length*32));
+  const searchDeadline=Date.now()+10000;
   const candidateSlots=bundle=>{
    const dailySlots=slotCache.get(scheduleProfileFor(bundle.members[0].allocation));let candidates=[];
    for(const slot of dailySlots){
