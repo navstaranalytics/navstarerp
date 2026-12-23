@@ -185,7 +185,7 @@ export async function onRequestPost({request,env}){
   for(const task of tasks){
    const taskGrade=String(task.allocation.grade_level_id),taskStream=String(task.allocation.stream_id||"");
    const syncGroup=synchronizedLearningAreas.find(group=>group.grade_level_id===taskGrade&&group.learning_area_ids.includes(String(task.allocation.learning_area_id))&&(!group.stream_ids.length||group.stream_ids.includes(taskStream)));
-   const groupKey=taskGrade+":"+(syncGroup?"synchronous:"+String(task.allocation.learning_area_id):taskStream);
+   const groupKey=taskGrade+":"+(syncGroup?"synchronous:"+String(task.allocation.learning_area_id)+":"+synchronizedLearningAreas.indexOf(syncGroup):taskStream);
    if(!taskGroups.has(groupKey))taskGroups.set(groupKey,[]);
    taskGroups.get(groupKey).push(task);
   }
