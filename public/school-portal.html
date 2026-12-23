@@ -440,7 +440,7 @@ function setupLearningAreasTabs(){
  if(!addPanel||!catalogue||!allocation)return;
  const tabs=document.createElement("div");tabs.className="workspace-subtabs";tabs.id="learningAreasSubtabs";tabs.setAttribute("role","tablist");tabs.setAttribute("aria-label","Learning Areas sections");
  const paneHost=document.createElement("div");paneHost.id="learningAreasPanes";
- const definitions=[["ours","Our Learning Areas"],["levels","Classes & Levels"],["add","Add Learning Area"],["allocation","Student Allocation"]];
+ const definitions=[["ours","Our Learning Areas"],["pathways","Pathway Groups"],["levels","Classes & Levels"],["add","Add Learning Area"],["allocation","Student Allocation"]];
  for(let i=0;i<definitions.length;i++){
   const [key,label]=definitions[i],button=document.createElement("button");button.type="button";button.textContent=label;button.dataset.learningAreaTab=key;button.setAttribute("role","tab");button.setAttribute("aria-selected",i===0?"true":"false");button.classList.toggle("active",i===0);tabs.appendChild(button);
   const pane=document.createElement("div");pane.dataset.learningAreaPane=key;pane.classList.toggle("hidden",i!==0);paneHost.appendChild(pane);
@@ -1997,6 +1997,27 @@ async function loadAcademicSetup(){
   const catalogueAreas=sets.areas.filter(x=>activeSchoolGradeKeys.has(String(x.curriculum)+"|"+String(x.stage_code))).sort(areaSort);
   const visibleAreas=catalogueAreas;
   if(!areasLoadFailed||Array.isArray(cache["learning-areas"]))window.currentLearningAreas=catalogueAreas;
+  // Build a read-only pathway map for CBE Senior School. Shared/general learning
+  // areas intentionally appear in every pathway; pathway-specific areas appear
+  // only under the pathway(s) to which they are assigned.
+  const pathwayPane=$("learningAreasPanes")?.querySelector('[data-learning-area-pane="pathways"]');
+  if(pathwayPane){
+   const pathways=["STEM","Social Sciences","Arts & Sports Science"];
+   const seniorGrades=activeGrades.filter(g=>schoolGradeUsesCbePathways(g)&&/senior/i.test(String(g.school_level||""))||schoolGradeUsesCbePathways(g)&&/^G(10|11|12)$/.test(String(g.stage_code||"").toUpperCase()));
+   const seniorAreas=seniorGrades.flatMap(g=>catalogueAreas.filter(a=>String(a.curriculum)===String(g.curriculum)&&String(a.stage_code)===String(g.stage_code)&&Number(a.is_active)!==0).map(a=>({grade:g,area:a})));
+   const normPathway=v=>String(v||"").toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g," ").trim();
+   const cards=pathways.map(path=>{
+    const rows=seniorAreas.filter(({area})=>schoolAreaMatchesPathway(area,normPathway(path)));
+    const byGrade=new Map();
+    rows.forEach(({grade,area})=>{const key=String(grade.id);if(!byGrade.has(key))byGrade.set(key,{grade,areas:[]});byGrade.get(key).areas.push(area)});
+    const gradeCards=[...byGrade.values()].sort((a,b)=>String(a.grade.stage_code).localeCompare(String(b.grade.stage_code),undefined,{numeric:true})).map(group=>{
+     const unique=[...new Map(group.areas.map(a=>[String(a.code||a.name).toLowerCase(),a])).values()].sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+     return '<div class="panel" style="margin:10px 0"><div class="panelhead"><h3 style="margin:0">'+esc(schoolGradeLabel(group.grade))+'</h3><span class="muted">'+unique.length+' learning areas</span></div><div class="panelbody"><div class="learning-area-card-list">'+(unique.length?unique.map(a=>{const paths=schoolAreaPathways(a.pathway),shared=!paths.length||paths.includes("all")||paths.includes("all pathways");return '<div class="learning-area-offering is-active" style="justify-content:flex-start"><span><b>'+esc(a.name)+'</b><small>'+esc(a.code||a.catalogue_code||"")+' · '+(Number(a.is_mandatory)===1?"Compulsory":"Elective")+' · '+(shared?"Shared / general": "Pathway-specific")+'</small></span></div>'}).join(""):'<div class="empty">No learning areas are assigned to this pathway in this class.</div>')+'</div></div></div>';
+    }).join("");
+    return '<section class="panel" style="margin:12px 0"><div class="panelhead"><div><h2 style="margin:0">'+esc(path)+'</h2><p class="muted">Learning areas available to students following this pathway.</p></div><span class="muted">'+rows.length+' class assignments</span></div><div class="panelbody">'+(gradeCards||'<div class="empty">No Senior School learning areas are configured for this pathway yet.</div>')+'</div></section>';
+   }).join("");
+   pathwayPane.innerHTML='<div class="muted" style="margin-bottom:12px">Senior School learning areas are grouped by pathway. Shared or general learning areas are repeated under every pathway; areas assigned to multiple pathways appear in each applicable group. This is a viewing guide and does not create duplicate learning areas.</div>'+(seniorGrades.length?cards:'<div class="empty">No active CBE Senior School classes are configured for this school.</div>');
+  }
   const learningAreaGroups=new Map();
   for(const area of catalogueAreas){
    const grade=sets.grades.find(y=>String(y.stage_code)===String(area.stage_code)&&String(y.curriculum)===String(area.curriculum)&&Number(y.is_active)!==0);
