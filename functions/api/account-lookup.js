@@ -10,15 +10,12 @@ export async function onRequestPost({request,env}){
  const username=norm(body.username);
  if(!/^[a-z0-9._-]{3,32}$/.test(username))return json({ok:false,error:"Enter your username (3–32 letters, numbers, dots, underscores or hyphens). Email addresses cannot be used to sign in."},400);
  try{
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS auth_lookup_attempts(identifier TEXT PRIMARY KEY,attempt_count INTEGER NOT NULL DEFAULT 0,window_started TEXT NOT NULL)").run();
-  const key=username;
-  const row=await env.DB.prepare("SELECT attempt_count,window_started FROM auth_lookup_attempts WHERE identifier=?").bind(key).first();
-  if(row&&row.window_started>new Date(Date.now()-60*60*1000).toISOString()&&Number(row.attempt_count)>=12)return json({ok:false,error:"Too many account lookups. Wait before trying again."},429);
-  await env.DB.prepare("INSERT INTO auth_lookup_attempts(identifier,attempt_count,window_started) VALUES(?,1,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(identifier) DO UPDATE SET attempt_count=CASE WHEN window_started < datetime('now','-1 hour') THEN 1 ELSE attempt_count+1 END,window_started=CASE WHEN window_started < datetime('now','-1 hour') THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE window_started END").bind(key).run();
-  const columns=await env.DB.prepare("PRAGMA table_info(users)").all();if(!(columns.results||[]).some(x=>x.name==="profile_photo_url"))await env.DB.prepare("ALTER TABLE users ADD COLUMN profile_photo_url TEXT").run();
+  // Lookup must remain read-only: do not create tables or alter the users schema
+  // during a public login request. Those DDL operations can race across requests
+  // and turn a valid username lookup into a generic 503.
   const user=await env.DB.prepare(`SELECT u.id,u.full_name,u.email,u.phone,u.username,u.status,r.role_name,r.role_key,
       s.id AS school_id,s.name AS school_name,s.contact_email AS school_email,s.contact_phone AS school_phone,
-      ss.settings_json,COALESCE(u.profile_photo_url,p.profile_photo_url) AS profile_photo_url
+      ss.settings_json,p.profile_photo_url AS profile_photo_url
     FROM users u JOIN user_role_assignments a ON a.user_id=u.id
     JOIN roles r ON r.id=a.role_id LEFT JOIN schools s ON s.id=a.school_id
     LEFT JOIN school_settings ss ON ss.school_id=s.id
