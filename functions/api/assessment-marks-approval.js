@@ -22,13 +22,25 @@ export async function onRequestPost({request,env}){
  const ids=[...new Set((Array.isArray(body.result_ids)?body.result_ids:[]).map(x=>String(x||"").trim()).filter(Boolean))];
  if(!schoolId||(!user.is_super_admin&&body.school_id&&body.school_id!==schoolId)||!ids.length||ids.length>1000)return json({ok:false,error:"Select between 1 and 1,000 submitted marks."},400);
  try{
-  const rows=await env.DB.prepare("SELECT id,status FROM assessment_results WHERE school_id=? AND id IN ("+ids.map(()=>"?").join(",")+")").bind(schoolId,...ids).all();
-  if((rows.results||[]).length!==ids.length)return json({ok:false,error:"Some selected marks were not found in this school."},404);
-  if((rows.results||[]).some(r=>!["submitted","pending"].includes(String(r.status||"submitted").toLowerCase())))return json({ok:false,error:"Only submitted or pending marks can be approved. Refresh the list."},409);
-  await env.DB.batch(ids.map(id=>env.DB.prepare("UPDATE assessment_results SET status='approved' WHERE id=? AND school_id=? AND lower(COALESCE(status,'submitted')) IN ('submitted','pending')").bind(id,schoolId)));
-  const verify=await env.DB.prepare("SELECT id,status FROM assessment_results WHERE school_id=? AND id IN ("+ids.map(()=>"?").join(",")+") AND status='approved'").bind(schoolId,...ids).all();
-  if((verify.results||[]).length!==ids.length)throw new Error("Approval verification failed.");
+  // Keep every D1 statement comfortably below SQLite's bound-parameter limit.
+  const chunks=[];for(let offset=0;offset<ids.length;offset+=75)chunks.push(ids.slice(offset,offset+75));
+  const existing=[];
+  for(const chunk of chunks){
+   const rows=await env.DB.prepare("SELECT id,status FROM assessment_results WHERE school_id=? AND id IN ("+chunk.map(()=>"?").join(",")+")").bind(schoolId,...chunk).all();
+   existing.push(...(rows.results||[]));
+  }
+  if(existing.length!==ids.length)return json({ok:false,error:"Some selected marks were not found in this school. Refresh the approval list and try again."},404);
+  if(existing.some(r=>!["submitted","pending"].includes(String(r.status||"submitted").toLowerCase())))return json({ok:false,error:"One or more selected marks are no longer awaiting approval. Refresh the list and select pending marks only."},409);
+  for(const chunk of chunks){
+   await env.DB.batch(chunk.map(id=>env.DB.prepare("UPDATE assessment_results SET status='approved' WHERE id=? AND school_id=? AND lower(COALESCE(status,'submitted')) IN ('submitted','pending')").bind(id,schoolId)));
+  }
+  const verified=[];
+  for(const chunk of chunks){
+   const rows=await env.DB.prepare("SELECT id,status FROM assessment_results WHERE school_id=? AND id IN ("+chunk.map(()=>"?").join(",")+") AND lower(status)='approved'").bind(schoolId,...chunk).all();
+   verified.push(...(rows.results||[]));
+  }
+  if(verified.length!==ids.length)throw new Error("Approval verification failed: expected "+ids.length+" records, verified "+verified.length+".");
   for(const id of ids){try{await env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,school_id,action,resource_type,resource_id,outcome,details_json) VALUES(?,?,?,?,?,?,'success',?)").bind(crypto.randomUUID(),user.id,schoolId,"assessment.mark.approved","assessment_result",id,"{}").run()}catch(e){console.warn("Mark approval audit failed",String(e?.message||e))}}
-  return json({ok:true,approved:ids.length,records:verify.results,message:ids.length+" submitted mark(s) approved."});
+  return json({ok:true,approved:ids.length,records:verified,message:ids.length+" submitted mark(s) approved and verified."});
  }catch(error){console.error("Submitted assessment marks approval",error);return json({ok:false,error:"Marks could not be approved and verified."},500)}
 }
