@@ -258,7 +258,7 @@ export async function onRequestPost({request,env}){
     }
     const distinctTeachers=bundle.members.every((member,index)=>!member.allocation.staff_id||bundle.members.slice(0,index).every(other=>String(other.allocation.staff_id||"")!==String(member.allocation.staff_id)||String(other.allocation.learning_area_id)===String(member.allocation.learning_area_id)&&String(other.allocation.stream_id||"")!==String(member.allocation.stream_id||"")));
     const day=slot.weekday;
-    const dailyCapacity=bundle.members.every(member=>{const days=slotCache.get(scheduleProfileFor(member.allocation))||[],teachingDays=new Set(days.map(x=>x.weekday)).size,sessionCount=member.weekly-Math.max(0,Math.min(7,Math.floor(Number(member.allocation.double_lessons_per_week)||0)));const maxSessionsPerDay=Math.max(1,Math.ceil(sessionCount/Math.max(1,teachingDays)));return ((dailySessionCounts.get(member.key)||new Map()).get(day)||0)<maxSessionsPerDay;});
+    const dailyCapacity=bundle.members.every(member=>{const days=slotCache.get(scheduleProfileFor(member.allocation))||[],teachingDays=new Set(days.map(x=>x.weekday)).size,sessionCount=member.weekly-(b.relax_double_lessons===true?0:Math.max(0,Math.min(7,Math.floor(Number(member.allocation.double_lessons_per_week)||0))));const maxSessionsPerDay=Math.max(1,Math.ceil(sessionCount/Math.max(1,teachingDays)));return ((dailySessionCounts.get(member.key)||new Map()).get(day)||0)<maxSessionsPerDay;});
     if(distinctTeachers&&dailyCapacity&&candidate.every(x=>bundle.members.every(member=>canUse(member.allocation,x))))candidates.push(candidate);
    }
    // Prefer different weekdays for double sessions, but allow more than one on a day when the weekly requirement needs it.
