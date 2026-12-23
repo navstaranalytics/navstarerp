@@ -274,8 +274,8 @@ export async function onRequestPost({request,env}){
   // especially when synchronized subjects produced many shared bundles.
   // Scale the backtracking budget to the actual number of shared lesson
   // blocks, while retaining a hard wall-clock ceiling for Worker safety.
-  const searchLimit=Math.max(300,Math.min(1800,bundles.length*6));
-  const searchDeadline=Date.now()+4500;
+  const searchLimit=Math.max(120,Math.min(480,bundles.length*2));
+  const searchDeadline=Date.now()+1800;
   // Precompute invariant bundle/member data once. Rebuilding Sets, Maps,
   // matching distribution rules and scanning slot lists at every search node
   // was consuming the Worker CPU budget before backtracking could progress.
@@ -293,7 +293,8 @@ export async function onRequestPost({request,env}){
     return {gradeId,streamId,areaId,rule,teachingDays,dayPosition:new Map(teachingDays.map((value,index)=>[value,index])),weeklySessions,maxSessionsPerDay,sequences:preferredSubjectSequences.filter(pair=>pair.grade_level_id===gradeId&&(!pair.stream_ids.length||pair.stream_ids.includes(streamId)))};
    });
    const slots=slotCache.get(scheduleProfileFor(bundle.members[0].allocation))||[];
-   bundle.nextSlotByKey=new Map(slots.map(slot=>[String(slot.weekday)+"|"+String(slot.period),slots.find(next=>next.weekday===slot.weekday&&next.period===slot.period+1&&next.start===slot.end)||null]));
+   const slotByKey=new Map(slots.map(slot=>[String(slot.weekday)+"|"+String(slot.period),slot]));
+   bundle.nextSlotByKey=new Map(slots.map(slot=>[String(slot.weekday)+"|"+String(slot.period),slotByKey.get(String(slot.weekday)+"|"+String(slot.period+1))||null]));
   }
   const candidateSlots=bundle=>{
    const dailySlots=slotCache.get(scheduleProfileFor(bundle.members[0].allocation))||[];
@@ -346,7 +347,7 @@ export async function onRequestPost({request,env}){
    let selectedIndex=-1,selectedOptions=null;
    // Re-evaluate a small window for a constrained-first choice. This keeps
    // each search node bounded even when a school has hundreds of sessions.
-   const scanCount=Math.min(8,remaining.length);
+   const scanCount=Math.min(3,remaining.length);
    for(let i=0;i<scanCount;i++){
     const options=candidateSlots(remaining[i]);
     if(!options.length)continue;
@@ -358,7 +359,7 @@ export async function onRequestPost({request,env}){
    // If the sample window is blocked, find the first feasible remaining
    // bundle rather than incorrectly declaring the entire timetable impossible.
    if(selectedIndex<0){
-    for(let i=scanCount;i<remaining.length;i++){
+    for(let i=scanCount;i<Math.min(remaining.length,scanCount+12);i++){
      const options=candidateSlots(remaining[i]);
      if(options.length){selectedIndex=i;selectedOptions=options;break;}
      if(Date.now()>searchDeadline){searchTimedOut=true;return false;}
