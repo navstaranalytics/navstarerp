@@ -97,17 +97,6 @@ export async function onRequestPost({request,env}){
    const areasById=new Map((areaRows.results||[]).map(x=>[String(x.id),x]));
    const unknownAreas=optionAreaIds.filter(id=>!areasById.has(id)||Number(areasById.get(id).is_active)===0);
    if(unknownAreas.length)return json({ok:false,error:"One or more selected learning areas are no longer active in this school. Refresh the learning-area list and select them again."},400);
-   const compulsoryAreas=optionAreaIds.map(id=>areasById.get(id)).filter(area=>{
-    const flag=String(area.is_mandatory??"").trim().toLowerCase();
-    const type=String(area.subject_type||"").trim().toLowerCase();
-    const explicitlyMandatory=["1","true","yes","mandatory"].includes(flag)||/mandatory|compulsory|(^|\\s)core($|\\s)/i.test(type);
-    const explicitlyOptional=["0","false","no"].includes(flag)||/optional|elective/i.test(type);
-    return explicitlyMandatory||!explicitlyOptional;
-   });
-   if(compulsoryAreas.length){
-    const names=compulsoryAreas.map(x=>String(x.name||"Learning area")).join(", ");
-    return json({ok:false,error:"These selected learning areas are marked compulsory in the school's curriculum settings and cannot be combined as optional blocks: "+names+". Check their Learning Area settings if any are incorrectly classified."},400);
-   }
    for(const group of parallelGroups){
     for(const leftId of group.left)for(const rightId of group.right){
      const left=areasById.get(leftId),right=areasById.get(rightId);
@@ -149,7 +138,7 @@ export async function onRequestPost({request,env}){
   const scopedExisting=(existingRows.results||[]).filter(x=>generationScope==="school"||String(x.grade_level_id)===String(targetGradeId));
   const scopedRuns=(runRows.results||[]).map(run=>({...run,entries:(()=>{try{return JSON.parse(run.entries_json||"[]")}catch{return []}})()})).filter(run=>generationScope==="school"||run.entries.some(entry=>String(entry.grade_level_id)===String(targetGradeId)));
   if((scopedExisting.length||scopedRuns.length)&&b.confirm_replace!==true)return json({ok:false,requires_confirmation:true,existingEntries:scopedExisting.length,existingSessions:scopedRuns.length,error:"A timetable already exists for this selection. Confirm replacement to remove the existing timetable and generate a fresh one."},409);
-  const planned=[],unplaced=[],slotCache=new Map(),dailyLoads=new Map(),doubleDayLoads=new Map(),periodLoads=new Map(),tasks=[];
+  const planned=[],unplaced=[],slotCache=new Map(),dailyLoads=new Map(),classDayLoads=new Map(),doubleDayLoads=new Map(),periodLoads=new Map(),tasks=[];
   // Index occupied periods by class/day and teacher/day. Avoid scanning every
   // school's timetable entry for every candidate slot in the solver.
   const classOccupancy=new Map(),teacherOccupancy=new Map();
@@ -160,6 +149,10 @@ export async function onRequestPost({request,env}){
   const reserve=row=>{pushIndex(classOccupancy,classDayKey(row),row);if(row.staff_id)pushIndex(teacherOccupancy,teacherDayKey(row),row)};
   const unreserve=row=>{popIndex(classOccupancy,classDayKey(row),row);if(row.staff_id)popIndex(teacherOccupancy,teacherDayKey(row),row)};
   for(const row of (existingRows.results||[]).filter(x=>!(generationScope==="school"||String(x.grade_level_id)===String(targetGradeId))))reserve({...row,start:timeToMinutes(row.start_time),end:timeToMinutes(row.end_time)});
+  const synchronizedPair=(a,b)=>{
+   if(String(a.grade_level_id)!==String(b.grade_level_id)||String(a.stream_id||"")!==String(b.stream_id||""))return false;
+   return synchronizedLearningAreas.some(group=>group.grade_level_id===String(a.grade_level_id)&&group.learning_area_ids.includes(String(a.learning_area_id))&&group.learning_area_ids.includes(String(b.learning_area_id))&&(!group.stream_ids.length||group.stream_ids.includes(String(a.stream_id||""))));
+  };
   const canUse=(allocation,slot)=>{
    const overlaps=x=>slot.start<x.end&&slot.end>x.start&&Number(x.weekday)===slot.weekday;
    if(allocation.staff_id&&(teacherOccupancy.get(String(slot.weekday)+"|"+String(allocation.staff_id))||[]).some(overlaps))return false;
@@ -167,7 +160,7 @@ export async function onRequestPost({request,env}){
     if(!overlaps(x))return false;
     const sameClass=x.stream_id===allocation.stream_id||!x.stream_id||!allocation.stream_id;
     const explicitParallel=x.stream_id===allocation.stream_id&&parallelPairs.has([String(x.learning_area_id),String(allocation.learning_area_id)].sort().join("|"));
-    return sameClass&&!explicitParallel;
+    return sameClass&&!explicitParallel&&!synchronizedPair(x,allocation);
    });
   };
   for(const allocation of allocations){
@@ -192,7 +185,7 @@ export async function onRequestPost({request,env}){
   for(const task of tasks){
    const taskGrade=String(task.allocation.grade_level_id),taskStream=String(task.allocation.stream_id||"");
    const syncGroup=synchronizedLearningAreas.find(group=>group.grade_level_id===taskGrade&&group.learning_area_ids.includes(String(task.allocation.learning_area_id))&&(!group.stream_ids.length||group.stream_ids.includes(taskStream)));
-   const groupKey=taskGrade+":"+(syncGroup?"synchronous:"+String(task.allocation.learning_area_id)+":"+synchronizedLearningAreas.indexOf(syncGroup):taskStream);
+   const groupKey=taskGrade+":"+(syncGroup?"synchronous:"+synchronizedLearningAreas.indexOf(syncGroup):taskStream);
    if(!taskGroups.has(groupKey))taskGroups.set(groupKey,[]);
    taskGroups.get(groupKey).push(task);
   }
@@ -205,10 +198,12 @@ export async function onRequestPost({request,env}){
     const taskSyncGroup=synchronizedLearningAreas.find(group=>group.grade_level_id===String(task.allocation.grade_level_id)&&group.learning_area_ids.includes(areaId)&&(!group.stream_ids.length||group.stream_ids.includes(String(task.allocation.stream_id||""))));
     members.push(task);
     if(taskSyncGroup){
+     const syncIndex=synchronizedLearningAreas.indexOf(taskSyncGroup);
      for(let j=i+1;j<groupTasks.length;j++){
       if(consumed.has(j))continue;
       const other=groupTasks[j];
-      if(String(other.allocation.grade_level_id)===String(task.allocation.grade_level_id)&&String(other.allocation.learning_area_id)===areaId&&other.sessionIndex===task.sessionIndex&&other.length===task.length&&String(other.allocation.stream_id||"")!==String(task.allocation.stream_id||"")&&(!taskSyncGroup.stream_ids.length||taskSyncGroup.stream_ids.includes(String(other.allocation.stream_id||"")))){
+      const otherSync=synchronizedLearningAreas.find(group=>group.grade_level_id===String(other.allocation.grade_level_id)&&group.learning_area_ids.includes(String(other.allocation.learning_area_id))&&(!group.stream_ids.length||group.stream_ids.includes(String(other.allocation.stream_id||""))));
+      if(otherSync&&synchronizedLearningAreas.indexOf(otherSync)===syncIndex&&String(other.allocation.grade_level_id)===String(task.allocation.grade_level_id)&&other.sessionIndex===task.sessionIndex&&other.length===task.length&&(!taskSyncGroup.stream_ids.length||taskSyncGroup.stream_ids.includes(String(other.allocation.stream_id||"")))){
        members.push(other);consumed.add(j);
       }
      }
@@ -259,8 +254,11 @@ export async function onRequestPost({request,env}){
    const spreadScore=slots=>bundle.members.reduce((total,member)=>{
     const loads=dailyLoads.get(member.key)||new Map(),day=slots[0].weekday,dayLoad=loads.get(day)||0;
     const previous=loads.get(day-1)||0,next=loads.get(day+1)||0;
+    const classKey=String(member.allocation.grade_level_id)+":"+(member.allocation.stream_id||"");
+    const classLoad=classDayLoads.get(classKey)||new Map(),classToday=classLoad.get(day)||0,classAdjacent=(classLoad.get(day-1)||0)+(classLoad.get(day+1)||0);
+    const doubleDays=doubleDayLoads.get(classKey)||new Set(),alreadyDouble=doubleDays.has(day)?1:0;
     const periodBalance=slots.reduce((sum,slot)=>sum+(periodLoads.get(slot.period)||0),0);
-    return total+dayLoad*100+(previous+next)*12+periodBalance;
+    return total+dayLoad*100+(previous+next)*12+classToday*45+classAdjacent*18+alreadyDouble*10000+periodBalance;
    },0);
    candidates.sort((a,b)=>spreadScore(a)-spreadScore(b));
    return candidates;
@@ -292,11 +290,15 @@ export async function onRequestPost({request,env}){
    if(selectedIndex<0)return false;
    const bundle=remaining[selectedIndex],nextRemaining=remaining.slice(0,selectedIndex).concat(remaining.slice(selectedIndex+1));
    for(const slots of selectedOptions){
-    const added=[],loadSnapshots=[],doubleSnapshots=[],periodSnapshots=[];
+    const added=[],loadSnapshots=[],classLoadSnapshots=[],doubleSnapshots=[],periodSnapshots=[];
     for(const member of bundle.members){
      const dailyLoad=dailyLoads.get(member.key),day=slots[0].weekday;
      loadSnapshots.push({dailyLoad,day,previous:dailyLoad.get(day)||0});
      dailyLoad.set(day,(dailyLoad.get(day)||0)+bundle.length);
+     const classKey=String(member.allocation.grade_level_id)+":"+(member.allocation.stream_id||"");
+     let classLoad=classDayLoads.get(classKey);if(!classLoad){classLoad=new Map();classDayLoads.set(classKey,classLoad);}
+     classLoadSnapshots.push({classLoad,day,previous:classLoad.get(day)||0});
+     classLoad.set(day,(classLoad.get(day)||0)+bundle.length);
      if(bundle.length===2){
       const doubleKey=String(member.allocation.grade_level_id)+":"+(member.allocation.stream_id||"");
       let doubleDays=doubleDayLoads.get(doubleKey);
@@ -313,10 +315,11 @@ export async function onRequestPost({request,env}){
     for(const slot of slots){
      const previous=periodLoads.get(slot.period)||0;
      periodSnapshots.push({period:slot.period,previous});
-     periodLoads.set(slot.period,previous+bundle.members.length);
+     periodLoads.set(slot.period,previous+1);
     }
     if(placeAll(nextRemaining))return true;
     for(const snapshot of loadSnapshots)snapshot.dailyLoad.set(snapshot.day,snapshot.previous);
+    for(const snapshot of classLoadSnapshots)snapshot.classLoad.set(snapshot.day,snapshot.previous);
     for(const snapshot of doubleSnapshots)if(!snapshot.had)snapshot.doubleDays.delete(snapshot.day);
     for(const snapshot of periodSnapshots)snapshot.previous?periodLoads.set(snapshot.period,snapshot.previous):periodLoads.delete(snapshot.period);
     groupPlanned.splice(groupPlanned.length-added.length,added.length);
