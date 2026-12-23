@@ -283,9 +283,6 @@ export async function onRequestPostLogin({ request, env }) {
   if(!/^[a-z0-9._-]{3,32}$/.test(username)||!password||password.length>128)
     return json({ok:false,error:"Enter your username and password."},400);
   try {
-    await env.DB.prepare(`CREATE TABLE IF NOT EXISTS auth_login_attempts (
-      identifier TEXT PRIMARY KEY,failed_count INTEGER NOT NULL DEFAULT 0,locked_until TEXT,
-      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))`).run();
     const attempt=await env.DB.prepare("SELECT failed_count,locked_until FROM auth_login_attempts WHERE identifier=?").bind(username).first();
     if(attempt?.locked_until&&attempt.locked_until>new Date().toISOString())
       return json({ok:false,error:"Too many unsuccessful attempts. Please wait 15 minutes before trying again."},429);
