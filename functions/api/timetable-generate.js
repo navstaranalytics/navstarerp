@@ -149,13 +149,23 @@ export async function onRequestPost({request,env}){
   const reserve=row=>{pushIndex(classOccupancy,classDayKey(row),row);if(row.staff_id)pushIndex(teacherOccupancy,teacherDayKey(row),row)};
   const unreserve=row=>{popIndex(classOccupancy,classDayKey(row),row);if(row.staff_id)popIndex(teacherOccupancy,teacherDayKey(row),row)};
   for(const row of (existingRows.results||[]).filter(x=>!(generationScope==="school"||String(x.grade_level_id)===String(targetGradeId))))reserve({...row,start:timeToMinutes(row.start_time),end:timeToMinutes(row.end_time)});
+  // A saved simultaneous group can deliberately span several streams.
+  // In that case the same learning area and teacher represent one combined
+  // teaching block, not several conflicting teacher bookings.
   const synchronizedPair=(a,b)=>{
-   if(String(a.grade_level_id)!==String(b.grade_level_id)||String(a.stream_id||"")!==String(b.stream_id||""))return false;
-   return synchronizedLearningAreas.some(group=>group.grade_level_id===String(a.grade_level_id)&&group.learning_area_ids.includes(String(a.learning_area_id))&&group.learning_area_ids.includes(String(b.learning_area_id))&&(!group.stream_ids.length||group.stream_ids.includes(String(a.stream_id||""))));
+   if(String(a.grade_level_id)!==String(b.grade_level_id))return false;
+   return synchronizedLearningAreas.some(group=>
+    group.grade_level_id===String(a.grade_level_id)&&
+    group.learning_area_ids.includes(String(a.learning_area_id))&&
+    group.learning_area_ids.includes(String(b.learning_area_id))&&
+    (!group.stream_ids.length||(group.stream_ids.includes(String(a.stream_id||""))&&group.stream_ids.includes(String(b.stream_id||""))))
+   );
   };
   const canUse=(allocation,slot)=>{
    const overlaps=x=>slot.start<x.end&&slot.end>x.start&&Number(x.weekday)===slot.weekday;
-   if(allocation.staff_id&&(teacherOccupancy.get(String(slot.weekday)+"|"+String(allocation.staff_id))||[]).some(overlaps))return false;
+   if(allocation.staff_id&&(teacherOccupancy.get(String(slot.weekday)+"|"+String(allocation.staff_id))||[]).some(x=>
+    overlaps(x)&&!(String(x.staff_id)===String(allocation.staff_id)&&String(x.learning_area_id)===String(allocation.learning_area_id)&&synchronizedPair(x,allocation))
+   ))return false;
    return !(classOccupancy.get(String(slot.weekday)+"|"+String(allocation.grade_level_id))||[]).some(x=>{
     if(!overlaps(x))return false;
     const sameClass=x.stream_id===allocation.stream_id||!x.stream_id||!allocation.stream_id;
