@@ -2000,6 +2000,7 @@ async function loadAcademicSetup(){
   // Build a read-only pathway map for CBE Senior School. Shared/general learning
   // areas intentionally appear in every pathway; pathway-specific areas appear
   // only under the pathway(s) to which they are assigned.
+  setupLearningAreasTabs();
   const pathwayPane=$("learningAreasPanes")?.querySelector('[data-learning-area-pane="pathways"]');
   if(pathwayPane){
    const pathways=["STEM","Social Sciences","Arts & Sports Science"];
