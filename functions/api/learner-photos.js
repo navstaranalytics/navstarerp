@@ -88,11 +88,19 @@ export async function onRequestPostPhotos({request,env}){
    if(!["image/jpeg","image/png","image/webp"].includes(file.type)){outcomes.push({file:file.name,status:"skipped",reason:"Use JPG, PNG or WebP."});continue}
    const max=env.R2?4*1024*1024:1200*1024;
    if(file.size>max){outcomes.push({file:file.name,status:"skipped",reason:env.R2?"Maximum 4 MB per photo.":"D1 fallback allows 1.2 MB per photo; enable R2 for larger photo files."});continue}
-   const stem=file.name.replace(/\.[^.]+$/,""),key=normal(stem);
-   if(!key){outcomes.push({file:file.name,status:"skipped",reason:"Filename must contain the learner admission number or camera code."});continue}
-   const matches=await env.DB.prepare("SELECT id,admission_number,profile_json FROM learners WHERE school_id=? AND (lower(replace(replace(replace(admission_number,'-',''),'/',''),'_',''))=? OR lower(replace(replace(replace(json_extract(profile_json,'$.photoCode'),'-',''),'/',''),'_',''))=?)").bind(a.schoolId,key,key).all();
-   if((matches.results||[]).length!==1){outcomes.push({file:file.name,status:"unmatched",reason:matches.results?.length?"Filename matches more than one learner.":"No learner has this admission number or camera photo code."});continue}
-   const learner=matches.results[0];if(seen.has(learner.id)){outcomes.push({file:file.name,status:"skipped",reason:"More than one file targets the same learner in this batch."});continue}seen.add(learner.id);
+   const requestedLearnerId=clean(form.get("learner_id"));
+   let learner=null;
+   if(requestedLearnerId){
+    learner=await env.DB.prepare("SELECT id,admission_number FROM learners WHERE id=? AND school_id=?").bind(requestedLearnerId,a.schoolId).first();
+    if(!learner){outcomes.push({file:file.name,status:"unmatched",reason:"The selected student was not found in this school."});continue}
+   }else{
+    const stem=file.name.replace(/\.[^.]+$/,""),key=normal(stem);
+    if(!key){outcomes.push({file:file.name,status:"skipped",reason:"Select a student profile before uploading this photo."});continue}
+    const matches=await env.DB.prepare("SELECT id,admission_number FROM learners WHERE school_id=? AND lower(replace(replace(replace(admission_number,'-',''),'/',''),'_',''))=?").bind(a.schoolId,key).all();
+    if((matches.results||[]).length!==1){outcomes.push({file:file.name,status:"unmatched",reason:matches.results?.length?"Filename matches more than one learner.":"No student has this admission number."});continue}
+    learner=matches.results[0];
+   }
+   if(seen.has(learner.id)){outcomes.push({file:file.name,status:"skipped",reason:"More than one file targets the same student in this upload."});continue}seen.add(learner.id);
    const bytes=new Uint8Array(await file.arrayBuffer());const valid=(file.type==="image/jpeg"&&bytes[0]===0xff&&bytes[1]===0xd8)||(file.type==="image/png"&&bytes[0]===0x89&&bytes[1]===0x50&&bytes[2]===0x4e&&bytes[3]===0x47)||(file.type==="image/webp"&&String.fromCharCode(...bytes.slice(8,12))==="WEBP");if(!valid){outcomes.push({file:file.name,status:"skipped",reason:"The file content does not match its image type."});continue}const prior=await env.DB.prepare("SELECT storage_provider,object_key FROM learner_photos WHERE learner_id=? AND school_id=?").bind(learner.id,a.schoolId).first();
    const objectKey="schools/"+a.schoolId+"/learners/"+learner.id+"/passport/"+crypto.randomUUID();
    if(env.R2){
