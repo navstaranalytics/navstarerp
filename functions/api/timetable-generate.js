@@ -226,12 +226,17 @@ export async function onRequestPost({request,env}){
    }
   }
   const groupPlanned=[];
+  // Put the hardest sessions first so the bounded solver does not waste its
+  // search budget on easy single lessons while double/synchronised sessions
+  // lose their only compatible slots.
+  const bundlePriority=bundle=>(bundle.length===2?1000:0)+(bundle.synchronized?500:0)+(bundle.members.some(x=>x.allocation.staff_id)?100:0)+bundle.members.length*10;
+  bundles.sort((a,b)=>bundlePriority(b)-bundlePriority(a));
   let searchNodes=0,searchTimedOut=false;
-  // Keep synchronous planning comfortably below the Cloudflare Worker CPU
-  // ceiling. A bounded MRV window avoids rescanning every remaining bundle
-  // at every recursion level (the previous O(n²) scan caused error 1102).
-  const searchLimit=Math.max(60,Math.min(180,bundles.length*2));
-  const searchDeadline=Date.now()+1200;
+  // The solver now examines only a bounded candidate window at each node.
+  // Allow enough nodes for normal whole-school timetables while keeping a
+  // hard ceiling so pathological configurations cannot exhaust the Worker.
+  const searchLimit=Math.max(240,Math.min(520,bundles.length*5));
+  const searchDeadline=Date.now()+3500;
   const candidateSlots=bundle=>{
    const dailySlots=slotCache.get(scheduleProfileFor(bundle.members[0].allocation));let candidates=[];
    for(const slot of dailySlots){
