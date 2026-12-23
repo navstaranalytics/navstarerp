@@ -347,7 +347,7 @@ async function syncSeniorStreamPathway(db,schoolId,streamId,{preferGrade10=false
  if(!current||!isCbeSeniorGrade(current))return null;
  let source=current;
  if(preferGrade10&&!/(?:GRADE|G)?10$/.test((String(current.stage_code||"")+" "+String(current.stage_name||"")).toUpperCase().replace(/[^A-Z0-9]/g,""))){
-  const candidates=await db.prepare("SELECT s.id,s.name,s.grade_level_id,s.pathway_mode,s.pathway,g.curriculum,g.stage_code,g.stage_name,g.school_level FROM streams s JOIN grade_levels g ON g.id=s.grade_level_id AND g.school_id=s.school_id WHERE s.school_id=? AND lower(trim(s.name))=lower(trim(?)) AND lower(g.curriculum)=lower(?) ORDER BY s.id").bind(schoolId,current.name,current.curriculum).all();
+  const candidates=await db.prepare("SELECT s.id,s.name,s.grade_level_id,s.pathway_mode,s.pathway,s.pathways_json,g.curriculum,g.stage_code,g.stage_name,g.school_level FROM streams s JOIN grade_levels g ON g.id=s.grade_level_id AND g.school_id=s.school_id WHERE s.school_id=? AND lower(trim(s.name))=lower(trim(?)) AND lower(g.curriculum)=lower(?) ORDER BY s.id").bind(schoolId,current.name,current.curriculum).all();
   const grade10=(candidates.results||[]).find(x=>isCbeSeniorGrade(x)&&/(?:GRADE|G)?10$/.test((String(x.stage_code||"")+" "+String(x.stage_name||"")).toUpperCase().replace(/[^A-Z0-9]/g,""))&&canonicalPathwayList(x.pathways_json||x.pathway).length);
   if(grade10)source=grade10;
  }
@@ -388,7 +388,7 @@ async function validateLearningAreaClassAndPathway(db,name,schoolId,values,curre
  if(!allPathways&&((selectedPath&&!pathMatches)||(!selectedPath&&name!=="assessments")))return "The selected learning area is not assigned to the selected pathway. Choose one of its configured pathways first.";
  if(["teacher-allocations","timetable"].includes(name)){
   const staffId=values.staff_id??current.staff_id;if(name==="timetable"&&!staffId)return null;
-  const streamId=values.stream_id??current.stream_id;if(streamId){const stream=await db.prepare("SELECT grade_level_id FROM streams WHERE id=? AND school_id=? AND status='active'").bind(streamId,schoolId).first();if(!stream||stream.grade_level_id!==gradeId)return "The selected stream does not belong to the selected class."}
+  const streamId=values.stream_id??current.stream_id;if(streamId){const stream=await db.prepare("SELECT grade_level_id,pathway_mode,pathway,pathways_json FROM streams WHERE id=? AND school_id=? AND status='active'").bind(streamId,schoolId).first();if(!stream||stream.grade_level_id!==gradeId)return "The selected stream does not belong to the selected class.";const streamPaths=learningAreaPathways(stream.pathways_json||stream.pathway),selectedPath=normalizePathway(values.pathway??current.pathway);if(stream.pathway_mode==="pathway"&&selectedPath&&!streamPaths.includes(selectedPath))return "The selected pathway is not assigned to this stream."}
   const code=await db.prepare("SELECT COALESCE(NULLIF(catalogue_code,''),NULLIF(code,''),name) AS subject_code FROM learning_areas WHERE id=? AND school_id=?").bind(areaId,schoolId).first();
   const teacher=staffId?await db.prepare("SELECT is_teacher FROM staff_profiles WHERE id=? AND school_id=? AND employment_status='active'").bind(staffId,schoolId).first():null;
   if(!teacher||Number(teacher.is_teacher)!==1)return "Select an active teacher profile. Non-teaching staff cannot receive subject allocations.";
