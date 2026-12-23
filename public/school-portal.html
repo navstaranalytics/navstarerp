@@ -2146,11 +2146,11 @@ async function loadTeacherWorkloads(){
  host.innerHTML='<div class="empty">Loading teacher workloads…</div>';classHost.innerHTML='<div class="empty">Loading class workloads…</div>';if(summary)summary.textContent="Loading live teaching allocations and curriculum requirements…";
  try{
   const [alloc,staff,years,terms,grades,streams,areas,classes]=await Promise.all(["teacher-allocations","staff","years","terms","grades","streams","learning-areas","classes"].map(n=>api("/api/data/"+n+"?schoolId="+encodeURIComponent(schoolId))));
-  const staffRows=staff.records||[],yearRows=years.records||[],termRows=terms.records||[],gradeRows=(grades.records||[]).filter(schoolGradeEnabledForSchool),streamRows=streams.records||[],areaRows=(areas.records||[]).filter(a=>Number(a.is_active)!==0),classRecords=(classes.records||[]).filter(c=>String(c.status||"active").toLowerCase()==="active"&&gradeRows.some(g=>String(g.id)===String(c.grade_level_id))),allAllocations=alloc.records||[];
+  const workloadStaffRecords=staff.records||[],yearRows=years.records||[],termRows=terms.records||[],gradeRows=(grades.records||[]).filter(schoolGradeEnabledForSchool),streamRows=streams.records||[],areaRows=(areas.records||[]).filter(a=>Number(a.is_active)!==0),classRecords=(classes.records||[]).filter(c=>String(c.status||"active").toLowerCase()==="active"&&gradeRows.some(g=>String(g.id)===String(c.grade_level_id))),allAllocations=alloc.records||[];
   const norm=v=>String(v??"").toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g," ").trim();
   const weekly=a=>Math.max(0,Number(a.weekly_lessons)||0);
-  const activeTeachers=staffRows.filter(t=>Number(t.is_teacher)===1&&String(t.employment_status||t.status||"active").toLowerCase()==="active");
-  const teacherById=new Map(staffRows.map(t=>[String(t.id),t]));
+  const activeTeachers=workloadStaffRecords.filter(t=>Number(t.is_teacher)===1&&String(t.employment_status||t.status||"active").toLowerCase()==="active");
+  const teacherById=new Map(workloadStaffRecords.map(t=>[String(t.id),t]));
   const teacherMap=new Map(activeTeachers.map(t=>[String(t.id),{teacher:t,lessons:0,assignments:[]}]));
   const resolve=(c,area,termId)=>{
    let rows=allAllocations.filter(a=>String(a.academic_year_id)===String(c.academic_year_id)&&String(a.grade_level_id)===String(c.grade_level_id)&&String(a.learning_area_id)===String(area.id)&&(!a.stream_id||String(a.stream_id)===String(c.stream_id))&&(!a.pathway||!area.pathway||norm(a.pathway)===norm(area.pathway)||String(area.pathway).includes(a.pathway)));
