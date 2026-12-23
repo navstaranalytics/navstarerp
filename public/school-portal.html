@@ -861,6 +861,10 @@ $("learnerForm").addEventListener("submit",async e=>{
   message("learnerNotice","Choose a stream that is configured under the selected class.",true);
   button.disabled=false;button.textContent="Register student";return;
  }
+ if(streamId&&selectedGrade&&schoolGradeUsesCbePathways(selectedGrade)&&window.navstarSeniorSchoolPathwayMode==="pathway_based"&&!streamSupportsPath(selectedStream,body.pathway)){
+  message("learnerNotice","The selected pathway is not assigned to this stream. Choose a stream that supports "+body.pathway+".",true);
+  button.disabled=false;button.textContent="Register student";return;
+ }
  if(selectedGrade&&schoolGradeUsesCbePathways(selectedGrade)&&!["STEM","Social Sciences","Arts & Sports Science"].includes(body.pathway)){
   message("learnerNotice","Select the student’s Senior School CBE pathway before registering.",true);
   button.disabled=false;button.textContent="Register student";return;
