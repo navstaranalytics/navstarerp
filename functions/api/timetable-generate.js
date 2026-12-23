@@ -244,13 +244,7 @@ export async function onRequestPost({request,env}){
     const distinctTeachers=bundle.members.every((member,index)=>!member.allocation.staff_id||bundle.members.slice(0,index).every(other=>String(other.allocation.staff_id||"")!==String(member.allocation.staff_id)||String(other.allocation.learning_area_id)===String(member.allocation.learning_area_id)&&String(other.allocation.stream_id||"")!==String(member.allocation.stream_id||"")));
     if(distinctTeachers&&candidate.every(x=>bundle.members.every(member=>canUse(member.allocation,x))))candidates.push(candidate);
    }
-   // At most one double-lesson session per stream per weekday.
-   if(bundle.length===2){
-    candidates=candidates.filter(slots=>bundle.members.every(member=>{
-     const streamDayKey=String(member.allocation.grade_level_id)+":"+(member.allocation.stream_id||"");
-     return !(doubleDayLoads.get(streamDayKey)||new Set()).has(slots[0].weekday);
-    }));
-   }
+   // Prefer different weekdays for double sessions, but allow more than one on a day when the weekly requirement needs it.
    const spreadScore=slots=>bundle.members.reduce((total,member)=>{
     const loads=dailyLoads.get(member.key)||new Map(),day=slots[0].weekday,dayLoad=loads.get(day)||0;
     const previous=loads.get(day-1)||0,next=loads.get(day+1)||0;
