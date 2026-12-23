@@ -18,7 +18,7 @@ export async function onRequestPost({request,env}){
   env.DB.prepare("SELECT id,admission_number,pathway FROM learners WHERE school_id=?").bind(schoolId).all(),
   env.DB.prepare("SELECT id,name FROM academic_years WHERE school_id=?").bind(schoolId).all(),
   env.DB.prepare("SELECT id,stage_name,stage_code,curriculum,school_level FROM grade_levels WHERE school_id=? AND is_active=1").bind(schoolId).all(),
-  env.DB.prepare("SELECT id,grade_level_id,name FROM streams WHERE school_id=? AND status='active'").bind(schoolId).all(),
+  env.DB.prepare("SELECT id,grade_level_id,name,pathway_mode,pathway,pathways_json FROM streams WHERE school_id=? AND status='active'").bind(schoolId).all(),
   env.DB.prepare("SELECT id,name,stage_code,curriculum,pathway,is_mandatory FROM learning_areas WHERE school_id=? AND is_active=1").bind(schoolId).all()
  ])}catch(e){console.error("Bulk enrolment lookups",e);return json({ok:false,error:"School reference data could not be loaded. No enrolments were saved."},500)}
  const learnerMap=new Map((learners.results||[]).map(x=>[String(x.admission_number).toLowerCase(),x]));
