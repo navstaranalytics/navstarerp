@@ -902,7 +902,6 @@ $("learnerForm").addEventListener("submit",async e=>{
  if(selectedGrade&&!schoolGradeUsesCbePathways(selectedGrade))body.pathway="";
  const guardian={title:body.guardian_title,full_name:body.guardian_name,relationship:body.guardian_relationship,phone:body.guardian_phone,email:body.guardian_email,national_id:body.guardian_national_id,occupation:body.guardian_occupation,postal_address:body.guardian_address};
  for(const k of ["admission_year_id","admission_grade_id","admission_stream_id","guardian_title","guardian_name","guardian_relationship","guardian_phone","guardian_email","guardian_national_id","guardian_occupation","guardian_address","create_family_accounts","learner_portal_username","parent_portal_username"])delete body[k];
- delete body.photo_code;
  try{
   const saved=await api("/api/data/learners",{method:"POST",body:JSON.stringify(body)});
   const learner=saved.record||saved.learner||saved;
