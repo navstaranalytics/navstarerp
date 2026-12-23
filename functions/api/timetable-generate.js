@@ -227,10 +227,11 @@ export async function onRequestPost({request,env}){
   }
   const groupPlanned=[];
   let searchNodes=0,searchTimedOut=false;
-  // Bound synchronous backtracking so large school timetables cannot exhaust
-  // the Cloudflare Worker CPU budget and return an opaque 1101/empty response.
-  const searchLimit=Math.max(240,Math.min(1600,bundles.length*6));
-  const searchDeadline=Date.now()+3000;
+  // Keep synchronous planning comfortably below the Cloudflare Worker CPU
+  // ceiling. A bounded MRV window avoids rescanning every remaining bundle
+  // at every recursion level (the previous O(n²) scan caused error 1102).
+  const searchLimit=Math.max(60,Math.min(180,bundles.length*2));
+  const searchDeadline=Date.now()+1200;
   const candidateSlots=bundle=>{
    const dailySlots=slotCache.get(scheduleProfileFor(bundle.members[0].allocation));let candidates=[];
    for(const slot of dailySlots){
@@ -261,16 +262,29 @@ export async function onRequestPost({request,env}){
   };
   const placeAll=remaining=>{
    if(!remaining.length)return true;
-   if(++searchNodes>searchLimit||(searchNodes%16===0&&Date.now()>searchDeadline))return false;
+   if(++searchNodes>searchLimit||Date.now()>searchDeadline){searchTimedOut=true;return false;}
    let selectedIndex=-1,selectedOptions=null;
-   for(let i=0;i<remaining.length;i++){
+   // Re-evaluate a small window for a constrained-first choice. This keeps
+   // each search node bounded even when a school has hundreds of sessions.
+   const scanCount=Math.min(12,remaining.length);
+   for(let i=0;i<scanCount;i++){
     const options=candidateSlots(remaining[i]);
-    if(!options.length)return false;
+    if(!options.length)continue;
     if(!selectedOptions||options.length<selectedOptions.length||(options.length===selectedOptions.length&&remaining[i].length>remaining[selectedIndex].length)){
      selectedIndex=i;selectedOptions=options;
      if(options.length===1)break;
     }
    }
+   // If the sample window is blocked, find the first feasible remaining
+   // bundle rather than incorrectly declaring the entire timetable impossible.
+   if(selectedIndex<0){
+    for(let i=scanCount;i<remaining.length;i++){
+     const options=candidateSlots(remaining[i]);
+     if(options.length){selectedIndex=i;selectedOptions=options;break;}
+     if(Date.now()>searchDeadline){searchTimedOut=true;return false;}
+    }
+   }
+   if(selectedIndex<0)return false;
    const bundle=remaining[selectedIndex],nextRemaining=remaining.slice(0,selectedIndex).concat(remaining.slice(selectedIndex+1));
    for(const slots of selectedOptions){
     const added=[],loadSnapshots=[],doubleSnapshots=[],periodSnapshots=[];
