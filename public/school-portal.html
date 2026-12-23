@@ -2182,6 +2182,17 @@ async function loadTeacherWorkloads(){
     classRows.push({year:yearRows.find(x=>String(x.id)===String(c.academic_year_id))?.name||"—",academicYearId:c.academic_year_id,classId:c.grade_level_id,className:String(grade.stage_name||grade.stage_code||"Class"),gradeLevelId:c.grade_level_id,streamId:c.stream_id||"",stream:streamRows.find(x=>String(x.id)===String(c.stream_id))?.name||"All streams",area:area.name||"—",learningAreaId:area.id,weekly:weekly(area),double:Number(area.double_lessons_per_week)||0,teacher:outcomes.join(" · "),allocationId:existing?.id||null,staffId:existing?.staff_id||null,assigned,conflict,pathway:area.pathway||"All",termId:existing?.term_id||""});
    }
   }
+  teacherMap.clear();
+  const countedAllocationIds=new Set();
+  for(const allocation of allAllocations){
+   const staffId=String(allocation.staff_id||""),teacher=teacherById.get(staffId),area=areaRows.find(a=>String(a.id)===String(allocation.learning_area_id)),grade=gradeRows.find(g=>String(g.id)===String(allocation.grade_level_id));
+   if(!teacher||!area||!grade||!teacherMap.has(staffId))continue;
+   const allocationKey=String(allocation.id||[staffId,allocation.academic_year_id,allocation.term_id,allocation.grade_level_id,allocation.stream_id,allocation.learning_area_id,allocation.pathway].join("|"));
+   if(countedAllocationIds.has(allocationKey))continue;countedAllocationIds.add(allocationKey);
+   const target=teacherMap.get(staffId),term=termRows.find(t=>String(t.id)===String(allocation.term_id)),stream=streamRows.find(x=>String(x.id)===String(allocation.stream_id)),year=yearRows.find(x=>String(x.id)===String(allocation.academic_year_id)),count=weekly(area);
+   target.lessons+=count;
+   target.assignments.push({_key:allocationKey,year:year?.name||"—",term:term?.name||"All terms",className:String(grade.stage_name||grade.stage_code||"Class"),stream:stream?.name||"All streams",area:area.name||"—",weekly:count,double:Number(area.double_lessons_per_week)||0,pathway:allocation.pathway||"All"});
+  }
   const teacherRows=[...teacherMap.values()].map(x=>({name:x.teacher.full_name||x.teacher.staff_number||"Teacher",staffNo:x.teacher.staff_number||"",total:x.lessons,assignments:x.assignments.map(({_key,...a})=>a)}));
   const required=[...totalsByClassArea.values()].reduce((n,x)=>n+x,0),conflicts=classRows.filter(x=>x.conflict).length,unassigned=classRows.filter(x=>!x.assigned&&!x.conflict).reduce((n,x)=>n+x.weekly,0);
   window.currentWorkloadReport={classRows,teacherRows,totals:{required,allocated:teacherRows.reduce((n,t)=>n+t.total,0),unassigned,conflicts}};
