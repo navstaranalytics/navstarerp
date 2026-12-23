@@ -342,14 +342,29 @@ export async function onRequestPost({request,env}){
      const profile=scheduleProfileFor(allocation),slots=slotCache.get(profile)||[];
      capacityByClass.set(key,{class:allocation.grade_name,stream:allocation.stream_name||"All streams",availablePeriodsPerWeek:slots.length,teachingDays:new Set(slots.map(slot=>slot.weekday)).size,periodsPerDay:slots.length?slots.length/new Set(slots.map(slot=>slot.weekday)).size:0,expectedLessonPeriods:0,placedLessonPeriods:0,doubleSessionsRequired:0,unplacedLessonPeriods:0});
     }
-    const row=capacityByClass.get(key);
-    row.expectedLessonPeriods+=Number(allocation.weekly_lessons)||0;
-    row.doubleSessionsRequired+=Number(allocation.double_lessons_per_week)||0;
    }
+   const requiredByClass=new Map();
+   for(const allocation of allocations){
+    const classKey=String(allocation.grade_level_id)+":"+String(allocation.stream_id||"");
+    const syncIndex=synchronizedLearningAreas.findIndex(group=>group.grade_level_id===String(allocation.grade_level_id)&&group.learning_area_ids.includes(String(allocation.learning_area_id))&&(!group.stream_ids.length||group.stream_ids.includes(String(allocation.stream_id||""))));
+    const requirementKey=syncIndex>=0?"sync:"+syncIndex:"area:"+String(allocation.learning_area_id);
+    if(!requiredByClass.has(classKey))requiredByClass.set(classKey,new Map());
+    const byRequirement=requiredByClass.get(classKey),prior=byRequirement.get(requirementKey)||{weekly:0,doubles:0};
+    prior.weekly=Math.max(prior.weekly,Number(allocation.weekly_lessons)||0);
+    prior.doubles=Math.max(prior.doubles,Number(allocation.double_lessons_per_week)||0);
+    byRequirement.set(requirementKey,prior);
+   }
+   for(const [classKey,requirements] of requiredByClass){
+    const row=capacityByClass.get(classKey);if(!row)continue;
+    for(const requirement of requirements.values()){row.expectedLessonPeriods+=requirement.weekly;row.doubleSessionsRequired+=requirement.doubles;}
+   }
+   const placedSlots=new Map();
    for(const item of planned){
-    const row=capacityByClass.get(String(item.grade_level_id)+":"+String(item.stream_id||""));
-    if(row)row.placedLessonPeriods++;
+    const classKey=String(item.grade_level_id)+":"+(item.stream_id||"");
+    if(!placedSlots.has(classKey))placedSlots.set(classKey,new Set());
+    placedSlots.get(classKey).add(String(item.weekday)+":"+String(item.period));
    }
+   for(const [classKey,slots] of placedSlots){const row=capacityByClass.get(classKey);if(row)row.placedLessonPeriods=slots.size;}
    for(const item of unplaced){
     const allocation=allocations.find(x=>x.grade_name===item.grade&&String(x.stream_name||"All streams")===String(item.stream||"All streams")&&x.area_name===item.learningArea);
     const row=allocation&&capacityByClass.get(String(allocation.grade_level_id)+":"+String(allocation.stream_id||""));
