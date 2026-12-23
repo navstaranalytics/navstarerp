@@ -491,7 +491,7 @@ export async function onRequestGet({request,env}){
   }
   const scope=await schoolScope(request,a.user,cfg);if(scope.error)return scope.error;const schoolId=scope.schoolId;
   if(cfg.scope&&!await env.DB.prepare("SELECT 1 FROM schools WHERE id=?"+(a.user.is_super_admin?"":" AND status='active'")).bind(schoolId).first())return json({ok:false,error:"School not found or inactive."},404);
-  if(name==="enrollments"&&cfg.scope&&(a.user.is_super_admin||a.user.permissions.includes("learners.manage")||a.user.permissions.includes("academics.manage")))await syncCompulsoryLearningAreas(env.DB,schoolId);
+  // Keep enrollment reads read-only. Mandatory learning-area assignments are synchronized\n  // immediately after enrollment writes below; reconciling the entire school on every\n  // list request adds unnecessary D1 writes and slows student-facing screens.
   try{
     // Keep the tenant catalogue synchronized on read as well as on school setup.
     // This repairs older schools and picks up new Super Admin catalogue entries
