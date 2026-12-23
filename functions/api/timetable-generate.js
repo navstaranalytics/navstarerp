@@ -149,17 +149,24 @@ export async function onRequestPost({request,env}){
   const scopedExisting=(existingRows.results||[]).filter(x=>generationScope==="school"||String(x.grade_level_id)===String(targetGradeId));
   const scopedRuns=(runRows.results||[]).map(run=>({...run,entries:(()=>{try{return JSON.parse(run.entries_json||"[]")}catch{return []}})()})).filter(run=>generationScope==="school"||run.entries.some(entry=>String(entry.grade_level_id)===String(targetGradeId)));
   if((scopedExisting.length||scopedRuns.length)&&b.confirm_replace!==true)return json({ok:false,requires_confirmation:true,existingEntries:scopedExisting.length,existingSessions:scopedRuns.length,error:"A timetable already exists for this selection. Confirm replacement to remove the existing timetable and generate a fresh one."},409);
-  const occupied=(existingRows.results||[]).filter(x=>!(generationScope==="school"||String(x.grade_level_id)===String(targetGradeId))).map(x=>({...x,start:timeToMinutes(x.start_time),end:timeToMinutes(x.end_time)}));
   const planned=[],unplaced=[],slotCache=new Map(),dailyLoads=new Map(),doubleDayLoads=new Map(),periodLoads=new Map(),tasks=[];
+  // Index occupied periods by class/day and teacher/day. Avoid scanning every
+  // school's timetable entry for every candidate slot in the solver.
+  const classOccupancy=new Map(),teacherOccupancy=new Map();
+  const pushIndex=(map,key,row)=>{if(!map.has(key))map.set(key,[]);map.get(key).push(row)};
+  const popIndex=(map,key,row)=>{const rows=map.get(key);if(!rows)return;const at=rows.lastIndexOf(row);if(at>=0)rows.splice(at,1);if(!rows.length)map.delete(key)};
+  const classDayKey=row=>String(row.weekday)+"|"+String(row.grade_level_id);
+  const teacherDayKey=row=>String(row.weekday)+"|"+String(row.staff_id);
+  const reserve=row=>{pushIndex(classOccupancy,classDayKey(row),row);if(row.staff_id)pushIndex(teacherOccupancy,teacherDayKey(row),row)};
+  const unreserve=row=>{popIndex(classOccupancy,classDayKey(row),row);if(row.staff_id)popIndex(teacherOccupancy,teacherDayKey(row),row)};
+  for(const row of (existingRows.results||[]).filter(x=>!(generationScope==="school"||String(x.grade_level_id)===String(targetGradeId))))reserve({...row,start:timeToMinutes(row.start_time),end:timeToMinutes(row.end_time)});
   const canUse=(allocation,slot)=>{
-   return !occupied.some(x=>{
-    const overlap=slot.start<x.end&&slot.end>x.start;
-    if(!overlap||Number(x.weekday)!==slot.weekday)return false;
-    const sameGrade=x.grade_level_id===allocation.grade_level_id;
-    const sameClass=sameGrade&&(x.stream_id===allocation.stream_id||!x.stream_id||!allocation.stream_id);
-    const sameTeacher=!!allocation.staff_id&&!!x.staff_id&&String(x.staff_id)===String(allocation.staff_id);
-    if(sameTeacher)return true;
-    const explicitParallel=sameGrade&&x.stream_id===allocation.stream_id&&parallelPairs.has([String(x.learning_area_id),String(allocation.learning_area_id)].sort().join("|"));
+   const overlaps=x=>slot.start<x.end&&slot.end>x.start&&Number(x.weekday)===slot.weekday;
+   if(allocation.staff_id&&(teacherOccupancy.get(String(slot.weekday)+"|"+String(allocation.staff_id))||[]).some(overlaps))return false;
+   return !(classOccupancy.get(String(slot.weekday)+"|"+String(allocation.grade_level_id))||[]).some(x=>{
+    if(!overlaps(x))return false;
+    const sameClass=x.stream_id===allocation.stream_id||!x.stream_id||!allocation.stream_id;
+    const explicitParallel=x.stream_id===allocation.stream_id&&parallelPairs.has([String(x.learning_area_id),String(allocation.learning_area_id)].sort().join("|"));
     return sameClass&&!explicitParallel;
    });
   };
@@ -326,7 +333,7 @@ export async function onRequestPost({request,env}){
     const row=allocation&&capacityByClass.get(String(allocation.grade_level_id)+":"+String(allocation.stream_id||""));
     if(row)row.unplacedLessonPeriods+=Number(item.lessonPeriods)||1;
    }
-   return json({ok:false,generated:0,unplaced:unplaced.length,capacityDiagnostics:[...capacityByClass.values()].map(row=>({...row,remainingPeriods:row.availablePeriodsPerWeek-row.expectedLessonPeriods})),details:unplaced.slice(0,30),capacityNote:"Expected lesson periods are summed across learning areas. Optional learning-area blocks configured to run simultaneously can share a timetable slot, so compare the per-area details as well as the totals. A double lesson uses two periods.",error:"Navstar could not place every required lesson within the safe generation limit. No timetable entries were saved. Review the class-by-class capacity report and the unplaced learning areas below, then reduce conflicts or generate one class at a time."},409);
+   return json({ok:false,generated:0,unplaced:unplaced.length,capacityDiagnostics:[...capacityByClass.values()].map(row=>({...row,remainingPeriods:row.availablePeriodsPerWeek-row.expectedLessonPeriods})),details:unplaced.slice(0,30),capacityNote:"Expected lesson periods are summed across learning areas. Optional learning-area blocks configured to run simultaneously can share a timetable slot, so compare the per-area details as well as the totals. A double lesson uses two periods.",error:searchTimedOut?"Timetable planning reached its safe search-time limit before every lesson could be placed. No timetable entries were saved. Review the class-by-class capacity report and unplaced learning areas, then generate one class at a time or simplify conflicting simultaneous/double-lesson settings.":"Navstar could not place every required lesson within the available class and teacher periods. No timetable entries were saved. Review the class-by-class capacity report and unplaced learning areas below, then reduce conflicts or generate one class at a time."},409);
   }
   const runId=id(),config={generation_scope:generationScope,target_grade_level_id:targetGradeId||null,combined_class_timetable:combinedClassTimetable,parallel_subject_groups:parallelGroups,synchronized_learning_areas:synchronizedLearningAreas,weekly_requirements:"from_learning_areas",stage_schedules:stageSchedules};
   const snapshot=planned.map(x=>({grade_level_id:x.grade_level_id,grade_name:x.grade_name,stream_id:x.stream_id||null,stream_name:x.stream_name||"All streams",schedule_profile:scheduleProfileFor(x),period:x.period,learning_area_id:x.learning_area_id,learning_area:x.area_name,staff_id:x.staff_id,teacher:x.teacher_name||x.user_id||x.staff_id||"Unassigned",teacher_code:x.staff_number||(x.staff_id?("T"+String([...new Set(allocations.map(z=>z.staff_id).filter(Boolean))].indexOf(x.staff_id)+1).padStart(2,"0")):""),lesson_session_id:x.lesson_session_id,lesson_length:x.lesson_length||1,lesson_part:x.lesson_part||1,weekday:x.weekday,start_time:x.start_time,end_time:x.end_time,room:x.room||""}));
