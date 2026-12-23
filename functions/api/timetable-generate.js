@@ -101,7 +101,7 @@ export async function onRequestPost({request,env}){
     for(const leftId of group.left)for(const rightId of group.right){
      const left=areasById.get(leftId),right=areasById.get(rightId);
      if(!left||!right||String(left.curriculum||"").trim().toLowerCase()!==String(right.curriculum||"").trim().toLowerCase()||String(left.stage_code||"").trim().toUpperCase()!==String(right.stage_code||"").trim().toUpperCase()){
-      return json({ok:false,error:"Each simultaneous block must contain optional learning areas from the same curriculum and curriculum stage."},400);
+      return json({ok:false,error:"Each simultaneous block must contain learning areas from the same curriculum and curriculum stage."},400);
      }
     }
    }
