@@ -530,7 +530,7 @@ export async function onRequestGet({request,env}){
       // Keep the query tenant-scoped and aligned with the composite indexes
       // created in migration 0017; avoid a full-table scan across schools.
       const includeInactive=a.user.is_super_admin||url.searchParams.has("includeInactive");
-      const sql="SELECT id,school_id,grade_level_id,name,capacity,classroom,status,pathway_mode,pathway FROM streams WHERE school_id=?"+(includeInactive?"":" AND status='active'")+teacherFilter("streams",a.user)+" ORDER BY grade_level_id,name LIMIT 1000";
+      const sql="SELECT id,school_id,grade_level_id,name,capacity,classroom,status,pathway_mode,pathway,pathways_json FROM streams WHERE school_id=?"+(includeInactive?"":" AND status='active'")+teacherFilter("streams",a.user)+" ORDER BY grade_level_id,name LIMIT 1000";
       const rows=await env.DB.prepare(sql).bind(schoolId).all();
       return json({ok:true,records:rows.results||[]});
     }
