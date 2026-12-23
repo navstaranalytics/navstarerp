@@ -345,8 +345,9 @@ async function syncSeniorStreamPathway(db,schoolId,streamId,{preferGrade10=false
  const current=await db.prepare("SELECT s.id,s.name,s.grade_level_id,s.pathway_mode,s.pathway,g.curriculum,g.stage_code,g.stage_name,g.school_level FROM streams s JOIN grade_levels g ON g.id=s.grade_level_id AND g.school_id=s.school_id WHERE s.id=? AND s.school_id=?").bind(streamId,schoolId).first();
  if(!current||!isCbeSeniorGrade(current))return null;
  let source=current;
- if(preferGrade10&&String(current.stage_code).toUpperCase()!=="G10"){
-  const grade10=await db.prepare("SELECT s.id,s.name,s.grade_level_id,s.pathway_mode,s.pathway,g.curriculum,g.stage_code,g.stage_name,g.school_level FROM streams s JOIN grade_levels g ON g.id=s.grade_level_id AND g.school_id=s.school_id WHERE s.school_id=? AND lower(trim(s.name))=lower(trim(?)) AND upper(g.stage_code)='G10' AND lower(g.curriculum)=lower(?) ORDER BY s.id LIMIT 1").bind(schoolId,current.name,current.curriculum).first();
+ if(preferGrade10&&!/(?:GRADE|G)?10$/.test((String(current.stage_code||"")+" "+String(current.stage_name||"")).toUpperCase().replace(/[^A-Z0-9]/g,""))){
+  const candidates=await db.prepare("SELECT s.id,s.name,s.grade_level_id,s.pathway_mode,s.pathway,g.curriculum,g.stage_code,g.stage_name,g.school_level FROM streams s JOIN grade_levels g ON g.id=s.grade_level_id AND g.school_id=s.school_id WHERE s.school_id=? AND lower(trim(s.name))=lower(trim(?)) AND lower(g.curriculum)=lower(?) ORDER BY s.id").bind(schoolId,current.name,current.curriculum).all();
+  const grade10=(candidates.results||[]).find(x=>isCbeSeniorGrade(x)&&/(?:GRADE|G)?10$/.test((String(x.stage_code||"")+" "+String(x.stage_name||"")).toUpperCase().replace(/[^A-Z0-9]/g,"")));
   if(grade10)source=grade10;
  }
  const mode=source.pathway_mode==="pathway"?"pathway":"mixed",pathway=mode==="pathway"?source.pathway:null;
