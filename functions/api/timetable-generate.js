@@ -287,7 +287,7 @@ export async function onRequestPost({request,env}){
      }
      for(let slotIndex=0;slotIndex<slots.length;slotIndex++){
       const slot=slots[slotIndex],item={...member.allocation,...slot,lesson_session_id:member.sessionId,lesson_length:bundle.length,lesson_part:slotIndex+1};
-      occupied.push({...item,weekday:item.weekday,start:item.start,end:item.end});
+      reserve(item);
       groupPlanned.push(item);added.push(item);
      }
     }
@@ -301,7 +301,7 @@ export async function onRequestPost({request,env}){
     for(const snapshot of doubleSnapshots)if(!snapshot.had)snapshot.doubleDays.delete(snapshot.day);
     for(const snapshot of periodSnapshots)snapshot.previous?periodLoads.set(snapshot.period,snapshot.previous):periodLoads.delete(snapshot.period);
     groupPlanned.splice(groupPlanned.length-added.length,added.length);
-    occupied.splice(occupied.length-added.length,added.length);
+    for(const item of added)unreserve(item);
     if(searchNodes>searchLimit)break;
    }
    return false;
