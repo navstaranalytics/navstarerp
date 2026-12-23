@@ -6,6 +6,7 @@ const norm=v=>String(v||"").trim().toLowerCase();
 const clean=v=>String(v||"").trim();
 const allowedRoles=new Set(["school_owner","principal","deputy_principal","director_of_studies","deputy_director_of_studies","senior_teacher","head_of_department","examinations_officer","class_teacher","teacher","bursar_accountant","hr_administrator","admissions_registrar","librarian","parent","student"]);
 const ensureLearnerLinkTable=db=>db.prepare("CREATE TABLE IF NOT EXISTS learner_user_links (id TEXT PRIMARY KEY,school_id TEXT NOT NULL REFERENCES schools(id) ON DELETE CASCADE,learner_id TEXT NOT NULL REFERENCES learners(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,created_by TEXT REFERENCES users(id) ON DELETE SET NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,UNIQUE(school_id,learner_id),UNIQUE(school_id,user_id))").run();
+async function generateStaffNumber(db,schoolId){const rows=await db.prepare("SELECT staff_number FROM staff_profiles WHERE school_id=?").bind(schoolId).all();const used=new Set((rows.results||[]).map(x=>String(x.staff_number||"").trim().toLowerCase()).filter(Boolean));for(let n=1;n<1000000;n++){const candidate="ST-"+String(n).padStart(4,"0");if(!used.has(candidate.toLowerCase()))return candidate;}throw new Error("A unique staff number could not be generated.");}
 const staffRoles=new Set(["school_owner","principal","deputy_principal","director_of_studies","deputy_director_of_studies","senior_teacher","head_of_department","examinations_officer","class_teacher","teacher","bursar_accountant","hr_administrator","admissions_registrar","librarian"]);
 export async function onRequestGet({request,env}) {
  if(!env.DB)return json({ok:false,error:"Database connection is unavailable."},503);
@@ -99,6 +100,7 @@ export async function onRequestPost({request,env}) {
   const roleRows=[];
   for(const key of databaseRoleKeys){const role=await env.DB.prepare("SELECT id,role_key,role_name FROM roles WHERE role_key=? AND school_id IS NULL").bind(key).first();if(!role)return json({ok:false,error:"The role "+key+" is not installed. Apply the latest role-access migration."},503);roleRows.push(role);}
   const primaryRole=roleRows[0];
+  const generatedStaffNumber=roleKeys.some(k=>staffRoles.has(k))?await generateStaffNumber(env.DB,schoolId):null;
   if(roleKeys.includes("student"))await ensureLearnerLinkTable(env.DB);
   const learnerNumbers=Array.isArray(body.learnerAdmissionNumbers)?body.learnerAdmissionNumbers.map(clean).filter(Boolean):String(body.learnerAdmissionNumbers||"").split(",").map(clean).filter(Boolean);
   if(roleKeys.some(k=>["parent","student"].includes(k))&&!learnerNumbers.length)return json({ok:false,error:"Enter at least one linked learner admission number for a parent or learner role."},400);
@@ -113,7 +115,7 @@ export async function onRequestPost({request,env}) {
    env.DB.prepare("INSERT INTO school_memberships(id,school_id,user_id,membership_status,job_title,joined_at) VALUES(?,?,?,'active',?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))").bind(membershipId,schoolId,userId,roleRows.map(r=>r.role_name).join(" / ")),
   ];
   for(const role of roleRows)statements.push(env.DB.prepare("INSERT INTO user_role_assignments(id,user_id,role_id,school_id,scope_json,assigned_by) VALUES(?,?,?,?,?,?)").bind(id(),userId,role.id,schoolId,JSON.stringify({scope:"school",level:"all"}),actor.id));
-  if(roleKeys.some(k=>staffRoles.has(k)))statements.push(env.DB.prepare("INSERT INTO staff_profiles(id,school_id,user_id,staff_number,department,employment_status,is_teacher) VALUES(?,?,?,?,?,'active',?)").bind(id(),schoolId,userId,clean(body.staffNumber)||null,clean(body.department)||null,roleKeys.some(k=>["teacher","class_teacher","principal"].includes(k))?1:0));
+  if(generatedStaffNumber)statements.push(env.DB.prepare("INSERT INTO staff_profiles(id,school_id,user_id,staff_number,department,employment_status,is_teacher) VALUES(?,?,?,?,?,'active',?)").bind(id(),schoolId,userId,generatedStaffNumber,clean(body.department)||null,roleKeys.some(k=>["teacher","class_teacher","principal"].includes(k))?1:0));
   if(roleKeys.includes("parent")){
    const guardianId=id();
    statements.push(env.DB.prepare("INSERT INTO guardians(id,school_id,user_id,full_name,phone,email,relationship) VALUES(?,?,?,?,?,?,?)").bind(guardianId,schoolId,userId,fullName,phone||null,email,clean(body.relationship)||"Parent/Guardian"));
@@ -135,7 +137,7 @@ export async function onRequestPost({request,env}) {
     emailDelivery=sent.ok?"sent":"failed";if(!sent.ok)console.error("Navstar school user email failed:",sent.status,await sent.text());
    }catch(error){emailDelivery="failed";console.error("Navstar school user email error:",String(error?.message||error));}
   }
-  return json({ok:true,emailDelivery,message:"School account created. Account setup email sent where email delivery is configured.",user:{id:userId,fullName,username,email,role:roleRows.map(r=>r.role_name).join(" + "),roleKeys,schoolId}},201);
+  return json({ok:true,emailDelivery,message:"School account created. Account setup email sent where email delivery is configured.",user:{id:userId,fullName,username,email,role:roleRows.map(r=>r.role_name).join(" + "),roleKeys,schoolId,staffNumber:generatedStaffNumber}},201);
  }catch(error){
   const message=String(error?.message||"");console.error("School user creation failed:",message);
   const usernameNow=await env.DB.prepare("SELECT 1 AS found FROM users WHERE username_normalized=? LIMIT 1").bind(username).first().catch(()=>null);const emailNow=await env.DB.prepare("SELECT 1 AS found FROM users WHERE email_normalized=? LIMIT 1").bind(email).first().catch(()=>null);const conflict=/UNIQUE constraint/i.test(message);return json({ok:false,error:usernameNow?"That username is already taken across Navstar. Please choose a different username.":emailNow?"That email address is already registered. Use a different email address.":conflict?"These account details are already registered. Please review the username and email.":"The school account could not be created. Check the account details and try again."},conflict?409:500);
