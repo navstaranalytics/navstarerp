@@ -138,7 +138,7 @@ export async function onRequestPost({request,env}){
   const scopedExisting=(existingRows.results||[]).filter(x=>generationScope==="school"||String(x.grade_level_id)===String(targetGradeId));
   const scopedRuns=(runRows.results||[]).map(run=>({...run,entries:(()=>{try{return JSON.parse(run.entries_json||"[]")}catch{return []}})()})).filter(run=>generationScope==="school"||run.entries.some(entry=>String(entry.grade_level_id)===String(targetGradeId)));
   if((scopedExisting.length||scopedRuns.length)&&b.confirm_replace!==true)return json({ok:false,requires_confirmation:true,existingEntries:scopedExisting.length,existingSessions:scopedRuns.length,error:"A timetable already exists for this selection. Confirm replacement to remove the existing timetable and generate a fresh one."},409);
-  const planned=[],unplaced=[],slotCache=new Map(),dailyLoads=new Map(),classDayLoads=new Map(),doubleDayLoads=new Map(),periodLoads=new Map(),tasks=[];
+  const planned=[],unplaced=[],slotCache=new Map(),dailyLoads=new Map(),dailySessionCounts=new Map(),classDayLoads=new Map(),doubleDayLoads=new Map(),periodLoads=new Map(),tasks=[];
   // Index occupied periods by class/day and teacher/day. Avoid scanning every
   // school's timetable entry for every candidate slot in the solver.
   const classOccupancy=new Map(),teacherOccupancy=new Map();
@@ -182,7 +182,7 @@ export async function onRequestPost({request,env}){
    const profile=scheduleProfileFor(allocation);
    if(!slotCache.has(profile)){try{const selected=scheduleFor(allocation);slotCache.set(profile,buildSlots(selected.schedule));}catch(error){return json({ok:false,error:error.message||"A stage schedule is invalid."},400)}}
    const key=allocation.grade_level_id+":"+(allocation.stream_id||"")+":"+allocation.learning_area_id;
-   dailyLoads.set(key,new Map());
+   dailyLoads.set(key,new Map());dailySessionCounts.set(key,new Map());
    for(let n=0;n<doubles;n++)tasks.push({allocation,key,weekly,sessionIndex:n,length:2,sessionId:id()});
    for(let n=0;n<weekly-doubles*2;n++)tasks.push({allocation,key,weekly,sessionIndex:doubles+n,length:1,sessionId:id()});
   }
@@ -257,17 +257,19 @@ export async function onRequestPost({request,env}){
      candidate=[slot,next];
     }
     const distinctTeachers=bundle.members.every((member,index)=>!member.allocation.staff_id||bundle.members.slice(0,index).every(other=>String(other.allocation.staff_id||"")!==String(member.allocation.staff_id)||String(other.allocation.learning_area_id)===String(member.allocation.learning_area_id)&&String(other.allocation.stream_id||"")!==String(member.allocation.stream_id||"")));
-    if(distinctTeachers&&candidate.every(x=>bundle.members.every(member=>canUse(member.allocation,x))))candidates.push(candidate);
+    const day=slot.weekday;
+    const dailyCapacity=bundle.members.every(member=>{const days=slotCache.get(scheduleProfileFor(member.allocation))||[],teachingDays=new Set(days.map(x=>x.weekday)).size,sessionCount=member.weekly-Math.max(0,Math.min(7,Math.floor(Number(member.allocation.double_lessons_per_week)||0)));const maxSessionsPerDay=Math.max(1,Math.ceil(sessionCount/Math.max(1,teachingDays)));return ((dailySessionCounts.get(member.key)||new Map()).get(day)||0)<maxSessionsPerDay;});
+    if(distinctTeachers&&dailyCapacity&&candidate.every(x=>bundle.members.every(member=>canUse(member.allocation,x))))candidates.push(candidate);
    }
    // Prefer different weekdays for double sessions, but allow more than one on a day when the weekly requirement needs it.
    const spreadScore=slots=>bundle.members.reduce((total,member)=>{
-    const loads=dailyLoads.get(member.key)||new Map(),day=slots[0].weekday,dayLoad=loads.get(day)||0;
+    const loads=dailyLoads.get(member.key)||new Map(),sessions=dailySessionCounts.get(member.key)||new Map(),day=slots[0].weekday,dayLoad=loads.get(day)||0,sessionLoad=sessions.get(day)||0;
     const previous=loads.get(day-1)||0,next=loads.get(day+1)||0;
     const classKey=String(member.allocation.grade_level_id)+":"+(member.allocation.stream_id||"");
     const classLoad=classDayLoads.get(classKey)||new Map(),classToday=classLoad.get(day)||0,classAdjacent=(classLoad.get(day-1)||0)+(classLoad.get(day+1)||0);
     const doubleDays=doubleDayLoads.get(classKey)||new Set(),alreadyDouble=doubleDays.has(day)?1:0;
     const periodBalance=slots.reduce((sum,slot)=>sum+(periodLoads.get(slot.period)||0),0);
-    return total+dayLoad*100+(previous+next)*12+classToday*45+classAdjacent*18+alreadyDouble*10000+periodBalance;
+    return total+sessionLoad*5000+dayLoad*100+(previous+next)*12+classToday*45+classAdjacent*18+alreadyDouble*10000+periodBalance;
    },0);
    candidates.sort((a,b)=>spreadScore(a)-spreadScore(b));
    return candidates;
@@ -301,9 +303,10 @@ export async function onRequestPost({request,env}){
    for(const slots of selectedOptions){
     const added=[],loadSnapshots=[],classLoadSnapshots=[],doubleSnapshots=[],periodSnapshots=[];
     for(const member of bundle.members){
-     const dailyLoad=dailyLoads.get(member.key),day=slots[0].weekday;
-     loadSnapshots.push({dailyLoad,day,previous:dailyLoad.get(day)||0});
+     const dailyLoad=dailyLoads.get(member.key),dailySessions=dailySessionCounts.get(member.key),day=slots[0].weekday;
+     loadSnapshots.push({dailyLoad,day,previous:dailyLoad.get(day)||0,dailySessions,previousSessions:dailySessions.get(day)||0});
      dailyLoad.set(day,(dailyLoad.get(day)||0)+bundle.length);
+     dailySessions.set(day,(dailySessions.get(day)||0)+1);
      const classKey=String(member.allocation.grade_level_id)+":"+(member.allocation.stream_id||"");
      let classLoad=classDayLoads.get(classKey);if(!classLoad){classLoad=new Map();classDayLoads.set(classKey,classLoad);}
      classLoadSnapshots.push({classLoad,day,previous:classLoad.get(day)||0});
@@ -327,7 +330,7 @@ export async function onRequestPost({request,env}){
      periodLoads.set(slot.period,previous+1);
     }
     if(placeAll(nextRemaining))return true;
-    for(const snapshot of loadSnapshots)snapshot.dailyLoad.set(snapshot.day,snapshot.previous);
+    for(const snapshot of loadSnapshots){snapshot.dailyLoad.set(snapshot.day,snapshot.previous);snapshot.previousSessions?snapshot.dailySessions.set(snapshot.day,snapshot.previousSessions):snapshot.dailySessions.delete(snapshot.day);}
     for(const snapshot of classLoadSnapshots.slice().reverse())snapshot.classLoad.set(snapshot.day,snapshot.previous);
     for(const snapshot of doubleSnapshots)if(!snapshot.had)snapshot.doubleDays.delete(snapshot.day);
     for(const snapshot of periodSnapshots)snapshot.previous?periodLoads.set(snapshot.period,snapshot.previous):periodLoads.delete(snapshot.period);
