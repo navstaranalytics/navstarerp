@@ -359,11 +359,18 @@ export async function onRequestPost({request,env}){
     placedSlots.get(classKey).add(String(item.weekday)+":"+String(item.period));
    }
    for(const [classKey,slots] of placedSlots){const row=capacityByClass.get(classKey);if(row)row.placedLessonPeriods=slots.size;}
+   const unplacedByClass=new Map();
    for(const item of unplaced){
     const allocation=allocations.find(x=>x.grade_name===item.grade&&String(x.stream_name||"All streams")===String(item.stream||"All streams")&&x.area_name===item.learningArea);
-    const row=allocation&&capacityByClass.get(String(allocation.grade_level_id)+":"+String(allocation.stream_id||""));
-    if(row)row.unplacedLessonPeriods+=Number(item.lessonPeriods)||1;
+    if(!allocation)continue;
+    const classKey=String(allocation.grade_level_id)+":"+(allocation.stream_id||"");
+    const syncIndex=synchronizedLearningAreas.findIndex(group=>group.grade_level_id===String(allocation.grade_level_id)&&group.learning_area_ids.includes(String(allocation.learning_area_id))&&(!group.stream_ids.length||group.stream_ids.includes(String(allocation.stream_id||""))));
+    const requirementKey=syncIndex>=0?"sync:"+syncIndex:"area:"+String(allocation.learning_area_id);
+    if(!unplacedByClass.has(classKey))unplacedByClass.set(classKey,new Map());
+    const sessionKey=requirementKey+":"+String(item.session),bySession=unplacedByClass.get(classKey);
+    bySession.set(sessionKey,Math.max(bySession.get(sessionKey)||0,Number(item.lessonPeriods)||1));
    }
+   for(const [classKey,sessions] of unplacedByClass){const row=capacityByClass.get(classKey);if(row)row.unplacedLessonPeriods=[...sessions.values()].reduce((sum,n)=>sum+n,0);}
    return json({ok:false,generated:0,unplaced:unplaced.length,capacityDiagnostics:[...capacityByClass.values()].map(row=>({...row,remainingPeriods:row.availablePeriodsPerWeek-row.expectedLessonPeriods})),details:unplaced.slice(0,30),capacityNote:"Learning areas configured in the same simultaneous block share timetable periods. The weekly capacity total counts the highest weekly requirement in each shared block, not the sum of its learning areas. A double lesson is one consecutive block occupying two periods.",error:searchTimedOut?"Timetable planning reached its safe search-time limit before every lesson could be placed. No timetable entries were saved. Review the class-by-class capacity report and unplaced learning areas, then generate one class at a time or simplify conflicting simultaneous/double-lesson settings.":"Navstar could not place every required lesson within the available class and teacher periods. No timetable entries were saved. Review the class-by-class capacity report and unplaced learning areas below, then reduce conflicts or generate one class at a time."},409);
   }
   const mergedLearningAreas=(Array.isArray(savedTimetablePreferences.merged_learning_areas)?savedTimetablePreferences.merged_learning_areas:[]).map(group=>({grade_level_id:String(group?.grade_level_id||""),learning_area_ids:[...new Set((Array.isArray(group?.learning_area_ids)?group.learning_area_ids:[]).map(String).filter(Boolean))],stream_ids:[...new Set((Array.isArray(group?.stream_ids)?group.stream_ids:[]).map(String).filter(Boolean))]})).filter(group=>group.grade_level_id&&group.learning_area_ids.length);const runId=id(),config={generation_scope:generationScope,target_grade_level_id:targetGradeId||null,combined_class_timetable:combinedClassTimetable,parallel_subject_groups:parallelGroups,synchronized_learning_areas:synchronizedLearningAreas,merged_learning_areas:mergedLearningAreas,weekly_requirements:"from_learning_areas",stage_schedules:stageSchedules};
