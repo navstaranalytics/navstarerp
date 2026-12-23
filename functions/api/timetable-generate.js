@@ -48,7 +48,7 @@ export async function onRequestPost({request,env}){
   if(!grades.length)return json({ok:false,error:"No active classes are configured for this school."},409);
   const areaRows=await env.DB.prepare("SELECT id,name,code,subject_type,is_mandatory,weekly_lessons,double_lessons_per_week,curriculum,stage_code,pathway,pathways_json FROM learning_areas WHERE school_id=? AND is_active=1 ORDER BY name").bind(schoolId).all();
   const allAreas=areaRows.results||[],gradeIds=grades.map(x=>x.id);
-  const streamRows=await env.DB.prepare("SELECT id,grade_level_id,name,pathway_mode,pathway FROM streams WHERE school_id=? AND status='active' AND grade_level_id IN ("+gradeIds.map(()=>"?").join(",")+") ORDER BY grade_level_id,name").bind(schoolId,...gradeIds).all();
+  const streamRows=await env.DB.prepare("SELECT id,grade_level_id,name,pathway_mode,pathway,pathways_json FROM streams WHERE school_id=? AND status='active' AND grade_level_id IN ("+gradeIds.map(()=>"?").join(",")+") ORDER BY grade_level_id,name").bind(schoolId,...gradeIds).all();
   const streamsByGrade=new Map();for(const st of streamRows.results||[]){if(!streamsByGrade.has(st.grade_level_id))streamsByGrade.set(st.grade_level_id,[]);streamsByGrade.get(st.grade_level_id).push(st)}
   // Class groups are centrally configured; schools register streams under each active grade.
   // Build timetable targets from real grade/stream records, not the legacy classes table.
@@ -62,7 +62,7 @@ export async function onRequestPost({request,env}){
   const teacherAssignments=[...seenAllocationKeys.values()];
   const normalPath=v=>String(v||"").toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g," ").trim();
   const areaPaths=area=>{let v=area.pathways_json||area.pathway;if(typeof v==="string"&&v.trim().startsWith("[")){try{v=JSON.parse(v)}catch{}}return (Array.isArray(v)?v:(v?[v]:[])).map(normalPath).filter(Boolean)};
-  const streamSupportsArea=(stream,area)=>{const paths=areaPaths(area);if(!paths.length)return true;const mode=String(stream?.pathway_mode||"mixed").toLowerCase();const streamPath=normalPath(stream?.pathway);return mode==="pathway"&&!!streamPath&&paths.includes(streamPath)};
+  const streamSupportsArea=(stream,area)=>{const paths=areaPaths(area);if(!paths.length)return true;const mode=String(stream?.pathway_mode||"mixed").toLowerCase();let assigned=stream?.pathways_json||stream?.pathway;if(typeof assigned==="string"&&assigned.trim().startsWith("[")){try{assigned=JSON.parse(assigned)}catch{}}const streamPaths=(Array.isArray(assigned)?assigned:(assigned?[assigned]:[])).map(normalPath).filter(Boolean);return mode==="pathway"&&streamPaths.some(path=>paths.includes(path))};
   const resolveTeacher=(grade,area,streamId)=>{
    const paths=areaPaths(area);
    let matches=teacherAssignments.filter(t=>t.grade_level_id===grade.id&&t.learning_area_id===area.id&&(!t.stream_id||t.stream_id===streamId)&&(!paths.length?!t.pathway:paths.includes(normalPath(t.pathway))));
