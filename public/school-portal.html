@@ -857,7 +857,7 @@ if(bulkYear&&bulkCurriculum&&bulkGrade&&bulkStream&&bulkPath){
  const resetBulkClass=()=>{bulkGrade.innerHTML='<option value="">Select pathway first</option>';bulkGrade.disabled=true;bulkStream.innerHTML='<option value="">Select class first</option>';bulkStream.disabled=true;bulkAreaHost.innerHTML='<span class="muted">Choose a pathway and class to load the matching learning areas.</span>';};
  const updateBulkGrade=()=>{
   const path=bulkPath.value;
-  const items=path==="none"?gradeRows.filter(g=>!schoolGradeUsesCbePathways(g)):path?gradeRows.filter(g=>schoolGradeUsesCbePathways(g)&&streamRows.some(st=>st.grade_level_id===g.id&&streamSupportsPath(st,path))):[];
+  const items=path==="none"?gradeRows.filter(g=>!schoolGradeUsesCbePathways(g)):path?gradeRows.filter(g=>schoolGradeUsesCbePathways(g)&&streamRows.some(st=>String(st.grade_level_id)===String(g.id)&&Number(st.is_active??1)!==0&&String(st.status||"active").toLowerCase()==="active"&&streamSupportsPath(st,path))):[];
   setBulk(bulkGrade,items,g=>schoolGradeLabel(g)+" · "+(g.curriculum||"Curriculum"),"Select class");
   bulkGrade.disabled=!path||!items.length;
   bulkStream.innerHTML='<option value="">Select class first</option>';bulkStream.disabled=true;
@@ -867,7 +867,7 @@ if(bulkYear&&bulkCurriculum&&bulkGrade&&bulkStream&&bulkPath){
  };
  const updateBulkStream=()=>{
   const g=gradeRows.find(x=>x.id===bulkGrade.value),path=bulkPath.value,uses=schoolGradeUsesCbePathways(g);
-  const streamsForClass=streamRows.filter(x=>x.grade_level_id===g?.id&&Number(x.is_active??1)!==0&&(!uses||streamSupportsPath(x,path)));
+  const streamsForClass=streamRows.filter(x=>String(x.grade_level_id)===String(g?.id)&&Number(x.is_active??1)!==0&&String(x.status||"active").toLowerCase()==="active"&&(!uses||streamSupportsPath(x,path)));
   setBulk(bulkStream,streamsForClass,x=>x.name,"All streams (class-wide)");
   bulkStream.disabled=!g;
   if(g&&!streamsForClass.length)bulkStream.innerHTML='<option value="">No streams configured for this pathway</option>';
@@ -892,7 +892,7 @@ window.currentSchoolGrades=gradeRows;window.currentAdmissionStreams=streamRows;
 const pathwayNorm=v=>String(v||"").toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g," ").trim();
 const refreshAdmissionGrades=()=>{
  const path=individualPath.value;
- const eligible=path==="none"?gradeRows.filter(g=>!schoolGradeUsesCbePathways(g)):path?gradeRows.filter(g=>schoolGradeUsesCbePathways(g)&&streamRows.some(st=>st.grade_level_id===g.id&&Number(st.is_active??1)!==0&&streamSupportsPath(st,path))):[];
+ const eligible=path==="none"?gradeRows.filter(g=>!schoolGradeUsesCbePathways(g)):path?gradeRows.filter(g=>schoolGradeUsesCbePathways(g)&&streamRows.some(st=>String(st.grade_level_id)===String(g.id)&&Number(st.is_active??1)!==0&&String(st.status||"active").toLowerCase()==="active"&&streamSupportsPath(st,path))):[];
  setOptions(gradeSelect,eligible,g=>schoolGradeLabel(g)+" · "+(g.curriculum||"Curriculum"),"Select class");
  gradeSelect.disabled=!path||!eligible.length;
  if(path&&!eligible.length)gradeSelect.innerHTML='<option value="">No classes configured for this pathway</option>';
@@ -901,7 +901,7 @@ const refreshAdmissionGrades=()=>{
 };
 const refreshAdmissionStreams=()=>{
  const gid=String(gradeSelect.value||""),g=gradeRows.find(x=>String(x.id)===gid),path=individualPath.value,usesPathways=schoolGradeUsesCbePathways(g);
- const classStreams=gid?streamRows.filter(x=>String(x.grade_level_id)===gid&&Number(x.is_active??1)!==0&&(!usesPathways||streamSupportsPath(x,path))):[];
+ const classStreams=gid?streamRows.filter(x=>String(x.grade_level_id)===gid&&Number(x.is_active??1)!==0&&String(x.status||"active").toLowerCase()==="active"&&(!usesPathways||streamSupportsPath(x,path))):[];
  setOptions(streamSelect,classStreams,x=>x.name,gid?"Select stream":"Select class first");
  streamSelect.disabled=!gid;
  if(!gid)streamSelect.innerHTML='<option value="">Select class first</option>';
@@ -1974,11 +1974,8 @@ async function loadAcademicSetup(){
   const refreshReportLearners=()=>{if(!reportLearner)return;const yearId=document.querySelector('#reportCardGenerateForm [name="academic_year_id"]')?.value||"",gradeId=reportGrade?.value||"",streamId=reportStream?.value||"",old=reportLearner.value,eligible=sets.enrollments.filter(en=>en.status==="active"&&en.academic_year_id===yearId&&en.grade_level_id===gradeId&&(!streamId||en.stream_id===streamId)),options=eligible.map(en=>{const learner=sets.learners.find(l=>l.id===en.learner_id&&(!l.status||l.status==="active"));return learner?{id:learner.id,name:[learner.first_name,learner.middle_name,learner.last_name].filter(Boolean).join(" "),admission:learner.admission_number||""}:null}).filter(Boolean);reportLearner.innerHTML='<option value="">Select one student</option>'+options.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+' · '+esc(x.admission)+'</option>').join("");if(options.some(x=>x.id===old))reportLearner.value=old};
   reportGrade?.addEventListener("change",refreshReportLearners);reportStream?.addEventListener("change",refreshReportLearners);document.querySelector('#reportCardGenerateForm [name="academic_year_id"]')?.addEventListener("change",refreshReportLearners);refreshReportLearners();
   fill('#learnerForm [name="admission_year_id"]',sets.years,"id",x=>x.name,"Select year to enrol now");
-  fill('#learnerForm [name="admission_grade_id"]',sets.grades.filter(x=>Number(x.is_active)!==0),"id",x=>schoolGradeLabel(x),"Select class");
-  const admissionGrade=document.querySelector('#learnerForm [name="admission_grade_id"]'),admissionStream=document.querySelector('#learnerForm [name="admission_stream_id"]');
-  if(admissionGrade)admissionGrade.onchange=()=>formStreamSelect(admissionStream,sets.streams.filter(x=>String(x.status||"active").toLowerCase()==="active"),"No stream");
-  const admissionPathway=document.querySelector('#learnerForm [name="pathway"]');admissionPathway?.addEventListener("change",()=>formStreamSelect(admissionStream,sets.streams.filter(x=>String(x.status||"active").toLowerCase()==="active"),"No stream"));
-  formStreamSelect(admissionStream,sets.streams.filter(x=>String(x.status||"active").toLowerCase()==="active"),"No stream");
+  // Registration class and stream options are populated by loadLearners() pathway-aware filters above.
+  // Do not repopulate them here: this later general form initializer previously overwrote the filtered options.
 
   window.currentAcademicYears=sets.years;window.currentAcademicTerms=sets.terms;
   const show=(id,rows,label)=>$(id).textContent=rows.length?rows.map(label).join(" · "):"No records created yet.";function formStreamSelect(el,rows,empty){if(!el)return;const form=el.form,gradeId=String(form?.elements.grade_level_id?.value||form?.elements.admission_grade_id?.value||""),selected=el.value,pathway=String(form?.elements.pathway?.value||""),isLearnerForm=form?.id==="learnerForm",norm=v=>String(v||"").toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g," ").trim(),scoped=gradeId?rows.filter(x=>String(x.grade_level_id)===gradeId&&String(x.status||"active").toLowerCase()==="active"&&(!isLearnerForm||!pathway||!schoolGradeUsesCbePathways((window.currentSchoolGrades||[]).find(g=>String(g.id)===gradeId))||window.navstarSeniorSchoolPathwayMode!=="pathway_based"||streamSupportsPath(x,pathway))):[];el.innerHTML='<option value="">'+empty+(gradeId?"":" · select a class first")+'</option>'+scoped.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join("");if(scoped.some(x=>String(x.id)===String(selected)))el.value=selected}
