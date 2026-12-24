@@ -174,9 +174,9 @@ export async function onRequestPost({request,env}){
     overlaps(x)&&!(String(x.staff_id)===String(allocation.staff_id)&&String(x.learning_area_id)===String(allocation.learning_area_id)&&synchronizedPair(x,allocation))
    ))return false;
    const day=String(slot.weekday),grade=String(allocation.grade_level_id),stream=String(allocation.stream_id||"");
-   const sameStream=classStreamOccupancy.get(day+"|"+grade+"|"+stream)||[];
-   const schoolWide=stream?(classStreamOccupancy.get(day+"|"+grade+"|")||[]):[];
-   const occupied=sameStream.length?sameStream.concat(schoolWide):schoolWide;
+   const occupied=stream
+    ? [...(classStreamOccupancy.get(day+"|"+grade+"|"+stream)||[]),...(classStreamOccupancy.get(day+"|"+grade+"|")||[])]
+    : (classOccupancy.get(day+"|"+grade)||[]);
    return !occupied.some(x=>{
     if(!overlaps(x))return false;
     const explicitParallel=String(x.stream_id||"")===stream&&parallelPairs.has([String(x.learning_area_id),String(allocation.learning_area_id)].sort().join("|"));
