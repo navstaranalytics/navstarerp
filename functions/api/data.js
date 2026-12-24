@@ -704,7 +704,6 @@ export async function onRequestPost({request,env}){
        const targetGrades=pathways.length?phaseGrades.filter(g=>phase(g)==="senior school"):phaseGrades;
        if(!targetGrades.length)return json({ok:false,error:pathways.length?"Choose an active CBE Senior School phase and valid pathway.":"No active classes are configured in the selected curriculum phase."},400);
        const stageCodes=[...new Set(targetGrades.map(g=>g.stage_code))],stagePlaceholders=stageCodes.map(()=>"?").join(",");
-      const pathwayKey=value=>{if(!value)return "";try{const parsed=typeof value==="string"?JSON.parse(value):value;return (Array.isArray(parsed)?parsed:[parsed]).filter(Boolean).map(x=>String(x).toLowerCase()).sort().join("|")}catch{return String(value).toLowerCase()}};
       const phaseKey=(()=>{const p=phase(targetGrades[0]);if(/pre-primary/.test(p))return "CBE_PRE_PRIMARY";if(/junior/.test(p))return "CBE_JUNIOR";if(/senior/.test(p))return "CBE_SENIOR";if(/primary/.test(p))return /8-4-4|844/i.test(curriculum)?"844_PRIMARY":"CBE_PRIMARY";if(/secondary/.test(p))return "844_SECONDARY";return "GRADE:"+String(targetGrades[0].stage_code||"").toUpperCase()})();
       const pathwaysKey=pathways.map(x=>String(x).toLowerCase()).sort().join("|");
       const catalogueId=id();
@@ -715,7 +714,7 @@ export async function onRequestPost({request,env}){
       const existing=await env.DB.prepare("SELECT id,stage_code,pathway,pathways_json FROM learning_areas WHERE school_id=? AND curriculum=? AND upper(COALESCE(NULLIF(code,''),catalogue_code,''))=? AND stage_code IN ("+stagePlaceholders+")").bind(schoolId,curriculum,code,...stageCodes).all();
       const records=[],updates=[];
       for(const grade of targetGrades){
-        const prior=(existing.results||[]).find(row=>String(row.stage_code)===String(grade.stage_code)&&pathwayKey(row.pathways_json||row.pathway)===pathways.map(x=>String(x).toLowerCase()).sort().join("|"));
+        const prior=(existing.results||[]).find(row=>String(row.stage_code)===String(grade.stage_code));
         if(prior)updates.push(env.DB.prepare("UPDATE learning_areas SET name=?,code=?,catalogue_code=?,catalogue_id=?,pathway=?,pathways_json=?,is_active=1,is_mandatory=?,subject_type=?,weekly_lessons=?,double_lessons_per_week=?,source_template='school_custom',school_customized=1,department_id=? WHERE id=? AND school_id=?").bind(name,code,code,canonicalId,pathway,pathwaysJson,isMandatory,clean(body.subject_type)||"learning_area",weeklyLessons,doubleLessons,clean(body.department_id)||null,prior.id,schoolId));
         else records.push({id:id(),school_id:schoolId,curriculum,stage_code:grade.stage_code,name,code,catalogue_code:code,catalogue_id:canonicalId,pathway,pathways_json:pathwaysJson,is_active:1,is_mandatory:isMandatory,subject_type:clean(body.subject_type)||"learning_area",weekly_lessons:weeklyLessons,double_lessons_per_week:doubleLessons,source_template:"school_custom",school_customized:1,department_id:clean(body.department_id)||null});
       }
