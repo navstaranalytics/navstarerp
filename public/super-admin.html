@@ -225,7 +225,7 @@ async function wireLearningAreaCatalogue(){
   for(const raw of items){const a={...raw};a.level=phaseLabel(a.curriculum,a.level||a.stage_code||"");a.pathways=readPathways(a);delete a.pathway;
    const key=[a.curriculum,a.level,String(a.code||"").trim().toUpperCase()].join("|");
    if(!merged.has(key)){merged.set(key,a);continue}
-   const old=merged.get(key);old.pathways=[...new Set([...old.pathways,...a.pathways])];old.mandatory=Number(old.mandatory)===1||Number(a.mandatory)===1?1:0;if(!old.name)old.name=a.name;
+   const old=merged.get(key),shared=!old.pathways.length||!a.pathways.length;old.pathways=shared?[]:[...new Set([...old.pathways,...a.pathways])];old.mandatory=Number(old.mandatory)===1||Number(a.mandatory)===1?1:0;if(!old.name)old.name=a.name;
   }
   return [...merged.values()];
  };
