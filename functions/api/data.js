@@ -778,7 +778,7 @@ const [verify,profile]=await Promise.all([
       const current=await env.DB.prepare("SELECT id,is_mandatory,catalogue_id FROM learning_areas WHERE school_id=? AND id IN ("+placeholders+")").bind(schoolId,...ids).all();
       if((current.results||[]).length!==ids.length)return json({ok:false,error:"Some learning areas are no longer available in this school. Refresh and try again."},409);
       const catalogueIds=[...new Set((current.results||[]).map(x=>x.catalogue_id).filter(Boolean))];
-       await env.DB.batch([...ids.map(recordId=>env.DB.prepare("UPDATE learning_areas SET is_active=? WHERE id=? AND school_id=?").bind(active,recordId,schoolId)),...catalogueIds.map(catalogueId=>env.DB.prepare("UPDATE learning_area_catalogue SET is_active=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND school_id=?").bind(active,catalogueId,schoolId))]);
+       await env.DB.batch([...ids.map(recordId=>env.DB.prepare("UPDATE learning_areas SET is_active=? WHERE id=? AND school_id=?").bind(active,recordId,schoolId)),...catalogueIds.map(catalogueId=>env.DB.prepare("UPDATE learning_area_catalogue SET is_active=?,school_customized=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND school_id=?").bind(active,catalogueId,schoolId))]);
       if(active===1)await syncCompulsoryLearningAreas(env.DB,schoolId);
       const saved=await env.DB.prepare("SELECT id,is_active FROM learning_areas WHERE school_id=? AND id IN ("+placeholders+")").bind(schoolId,...ids).all();
       if((saved.results||[]).length!==ids.length||(saved.results||[]).some(x=>Number(x.is_active)!==active))throw new Error("Learning-area offering verification failed.");
@@ -815,7 +815,7 @@ const [verify,profile]=await Promise.all([
       if(centralFields.length){
         const centralSet=centralFields.map(key=>key+"=?").join(",");
         const centralValues=centralFields.map(key=>key==="subject_type"?String(body[key]).trim():Number(body[key]));
-        for(const catalogueId of catalogueIds)statements.push(env.DB.prepare("UPDATE learning_area_catalogue SET "+centralSet+",updated_at=CURRENT_TIMESTAMP WHERE id=? AND school_id=?").bind(...centralValues,catalogueId,schoolId));
+        for(const catalogueId of catalogueIds)statements.push(env.DB.prepare("UPDATE learning_area_catalogue SET "+centralSet+",school_customized=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND school_id=?").bind(...centralValues,catalogueId,schoolId));
       }
       await env.DB.batch(statements);
       if(Number(body.is_mandatory)===1)await syncCompulsoryLearningAreas(env.DB,schoolId);
