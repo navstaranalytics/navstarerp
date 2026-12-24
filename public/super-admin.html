@@ -207,7 +207,7 @@ async function wireLearningAreaCatalogue(){
  const readPathways=a=>{let v=a.pathways??a.pathway??[];if(typeof v==='string'){try{const p=JSON.parse(v);if(Array.isArray(p))v=p;else v=[v]}catch{v=v?[v]:[]}}return [...new Set((Array.isArray(v)?v:[v]).map(x=>String(x||'').trim()).filter(x=>pathwayNames.includes(x)))]};
  let areas=[];
  const phaseLabel=(curriculum,raw)=>{
-  const level=String(raw||"").trim(),code=level.toUpperCase().replace(/\\s+/g,"");
+  const level=String(raw||"").trim(),code=level.toUpperCase().replace(/\s+/g,"");
   if(/cbe|cbc|competency/i.test(curriculum)){
    if(["PP1","PP2"].includes(code)||level==="Pre-Primary")return "Pre-Primary";
    if(/^G[1-6]$/.test(code)||level==="Primary")return "Primary";
