@@ -61,12 +61,15 @@ export async function onRequestPost({request,env}){
   for(const row of allocationRows){const key=JSON.stringify([row.staff_id,row.grade_level_id,row.stream_id||"",row.learning_area_id,row.term_id||"",normalizeAllocationPath(row.pathway)]),prior=seenAllocationKeys.get(key);if(!prior){seenAllocationKeys.set(key,row);continue}const keep=(String(row.created_at||"")+String(row.id)).localeCompare(String(prior.created_at||"")+String(prior.id))<0?row:prior,drop=keep===row?prior:row;seenAllocationKeys.set(key,keep);duplicateIds.push(drop.id)}
   if(duplicateIds.length){for(let i=0;i<duplicateIds.length;i+=80)await env.DB.batch(duplicateIds.slice(i,i+80).map(duplicateId=>env.DB.prepare("DELETE FROM teacher_allocations WHERE id=? AND school_id=?").bind(duplicateId,schoolId)));}
   const teacherAssignments=[...seenAllocationKeys.values()];
+  const teacherAssignmentsByArea=new Map();
+  for(const assignment of teacherAssignments){const key=String(assignment.grade_level_id)+"|"+String(assignment.learning_area_id);if(!teacherAssignmentsByArea.has(key))teacherAssignmentsByArea.set(key,[]);teacherAssignmentsByArea.get(key).push(assignment)}
+  const streamsById=new Map((streamRows.results||[]).map(stream=>[String(stream.id),stream]));
   const normalPath=v=>String(v||"").toLowerCase().replace(/&/g,"and").replace(/[^a-z0-9]+/g," ").trim();
   const areaPaths=area=>{let v=area.pathways_json||area.pathway;if(typeof v==="string"&&v.trim().startsWith("[")){try{v=JSON.parse(v)}catch{}}return (Array.isArray(v)?v:(v?[v]:[])).map(normalPath).filter(Boolean)};
   const streamSupportsArea=(stream,area)=>{const paths=areaPaths(area);if(!paths.length)return true;const mode=String(stream?.pathway_mode||"mixed").toLowerCase();let assigned=stream?.pathways_json||stream?.pathway;if(typeof assigned==="string"&&assigned.trim().startsWith("[")){try{assigned=JSON.parse(assigned)}catch{}}const streamPaths=(Array.isArray(assigned)?assigned:(assigned?[assigned]:[])).map(normalPath).filter(Boolean);return mode==="pathway"&&streamPaths.some(path=>paths.includes(path))};
   const resolveTeacher=(grade,area,streamId)=>{
    const paths=areaPaths(area);
-   let matches=teacherAssignments.filter(t=>t.grade_level_id===grade.id&&t.learning_area_id===area.id&&(!t.stream_id||t.stream_id===streamId)&&(!paths.length?!t.pathway:paths.includes(normalPath(t.pathway))));
+   let matches=(teacherAssignmentsByArea.get(String(grade.id)+"|"+String(area.id))||[]).filter(t=>(!t.stream_id||t.stream_id===streamId)&&(!paths.length?!t.pathway:paths.includes(normalPath(t.pathway))));
    if(termId){const termSpecific=matches.filter(t=>t.term_id===termId);if(termSpecific.length)matches=termSpecific;else matches=matches.filter(t=>!t.term_id)}else matches=matches.filter(t=>!t.term_id);
    const exactStream=matches.filter(t=>t.stream_id===streamId);if(exactStream.length)matches=exactStream;else matches=matches.filter(t=>!t.stream_id);
    const unique=[...new Map(matches.map(t=>[String(t.staff_id),t])).values()];
@@ -77,7 +80,7 @@ export async function onRequestPost({request,env}){
   for(const grade of grades){
    const matchingAreas=allAreas.filter(area=>String(area.curriculum||"").trim().toLowerCase()===String(grade.curriculum||"").trim().toLowerCase()&&String(area.stage_code||"").trim().toLowerCase()===String(grade.stage_code||"").trim().toLowerCase());
    const gradeClasses=classRows.filter(c=>c.grade_level_id===grade.id);
-   const targets=combinedClassTimetable?[null]:gradeClasses.map(c=>(streamRows.results||[]).find(st=>st.id===c.stream_id)).filter(Boolean);
+   const targets=combinedClassTimetable?[null]:gradeClasses.map(c=>streamsById.get(String(c.stream_id))).filter(Boolean);
    for(const area of matchingAreas)for(const stream of targets){
     if(stream&&!streamSupportsArea(stream,area))continue;
     if(!stream&&areaPaths(area).length)continue;
