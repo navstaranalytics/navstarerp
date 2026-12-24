@@ -49,13 +49,13 @@ WITH classified AS (
       ELSE 'GRADE:' || upper(la.stage_code)
     END AS phase_key,
     upper(COALESCE(NULLIF(trim(la.code),''),NULLIF(trim(la.catalogue_code),''),trim(la.name))) AS canonical_code,
-    COALESCE(NULLIF(la.pathways_json,''), CASE WHEN la.pathway IS NULL OR trim(la.pathway)='' THEN NULL ELSE json_array(la.pathway) END) AS canonical_pathways
+    CASE WHEN json_valid(COALESCE(NULLIF(la.pathways_json,''),'')) THEN NULLIF(la.pathways_json,'') WHEN la.pathway IS NULL OR trim(la.pathway)='' THEN NULL ELSE json_array(la.pathway) END AS canonical_pathways
   FROM learning_areas la
 ),
 canonical AS (
   SELECT
     school_id, curriculum, phase_key, canonical_code,
-    COALESCE(canonical_pathways,'') AS pathways_key,
+    COALESCE((SELECT group_concat(pathway_value,'|') FROM (SELECT lower(trim(value)) AS pathway_value FROM json_each(COALESCE(canonical_pathways,'[]')) ORDER BY lower(trim(value)))),'') AS pathways_key,
     MIN(id) AS canonical_id,
     MIN(name) AS name,
     MAX(COALESCE(canonical_pathways,'')) AS pathways_json,
@@ -63,16 +63,18 @@ canonical AS (
     MAX(is_mandatory) AS is_mandatory,
     MAX(COALESCE(subject_type,'optional')) AS subject_type,
     MAX(COALESCE(source_template,'')) AS source_template,
-    MAX(COALESCE(school_customized,0)) AS school_customized
+    MAX(COALESCE(school_customized,0)) AS school_customized,
+    MAX(COALESCE(weekly_lessons,3)) AS weekly_lessons,
+    MAX(COALESCE(double_lessons_per_week,0)) AS double_lessons_per_week
   FROM classified
-  GROUP BY school_id,curriculum,phase_key,canonical_code,COALESCE(canonical_pathways,'')
+  GROUP BY school_id,curriculum,phase_key,canonical_code,COALESCE((SELECT group_concat(pathway_value,'|') FROM (SELECT lower(trim(value)) AS pathway_value FROM json_each(COALESCE(canonical_pathways,'[]')) ORDER BY lower(trim(value)))),'')
 )
 INSERT OR IGNORE INTO learning_area_catalogue
   (id,school_id,curriculum,phase_key,code,name,pathways_json,pathways_key,is_active,is_mandatory,
-   subject_type,source_template,school_customized)
+   subject_type,source_template,school_customized,weekly_lessons,double_lessons_per_week)
 SELECT canonical_id,school_id,curriculum,phase_key,canonical_code,
        name,NULLIF(pathways_json,''),pathways_key,is_active,is_mandatory,
-       subject_type,NULLIF(source_template,''),school_customized
+       subject_type,NULLIF(source_template,''),school_customized,weekly_lessons,double_lessons_per_week
 FROM canonical;
 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_learning_area_catalogue_identity
@@ -103,7 +105,8 @@ WITH classified AS (
       ELSE 'GRADE:' || upper(la.stage_code)
     END AS phase_key,
     upper(COALESCE(NULLIF(trim(la.code),''),NULLIF(trim(la.catalogue_code),''),trim(la.name))) AS canonical_code,
-    COALESCE(NULLIF(la.pathways_json,''), CASE WHEN la.pathway IS NULL OR trim(la.pathway)='' THEN NULL ELSE json_array(la.pathway) END) AS canonical_pathways
+    CASE WHEN json_valid(COALESCE(NULLIF(la.pathways_json,''),'')) THEN NULLIF(la.pathways_json,'') WHEN la.pathway IS NULL OR trim(la.pathway)='' THEN NULL ELSE json_array(la.pathway) END AS canonical_pathways,
+    COALESCE((SELECT group_concat(pathway_value,'|') FROM (SELECT lower(trim(value)) AS pathway_value FROM json_each(COALESCE(CASE WHEN json_valid(NULLIF(la.pathways_json,'')) THEN NULLIF(la.pathways_json,'') WHEN la.pathway IS NULL OR trim(la.pathway)='' THEN NULL ELSE json_array(la.pathway) END,'[]')) ORDER BY lower(trim(value)))),'') AS pathways_key
   FROM learning_areas la
 )
 UPDATE learning_areas
@@ -114,7 +117,7 @@ SET catalogue_id = (
     AND lac.curriculum=classified.curriculum
     AND lac.phase_key=classified.phase_key
     AND lac.code=classified.canonical_code
-    AND lac.pathways_key=COALESCE(classified.canonical_pathways,'')
+    AND lac.pathways_key=classified.pathways_key
   LIMIT 1
 )
 FROM classified
