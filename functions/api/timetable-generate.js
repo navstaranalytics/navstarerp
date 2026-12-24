@@ -179,6 +179,7 @@ export async function onRequestPost({request,env}){
     return sameClass&&!explicitParallel&&!synchronizedPair(x,allocation);
    });
   };
+  const allocationRequirements=new Map();
   for(const allocation of allocations){
    const configuredWeekly=Number(allocation.weekly_lessons);
    if(!Number.isInteger(configuredWeekly)||configuredWeekly<1||configuredWeekly>14)return json({ok:false,error:"A learning area has no valid weekly lesson requirement. Set its actual weekly lesson count in Learning Areas before generating; the timetable will not assume three lessons."},409);
@@ -189,8 +190,7 @@ export async function onRequestPost({request,env}){
    if(!slotCache.has(profile)){try{const selected=scheduleFor(allocation);slotCache.set(profile,buildSlots(selected.schedule));}catch(error){return json({ok:false,error:error.message||"A stage schedule is invalid."},400)}}
    const key=allocation.grade_level_id+":"+(allocation.stream_id||"")+":"+allocation.learning_area_id;
    dailyLoads.set(key,new Map());dailySessionCounts.set(key,new Map());
-   for(let n=0;n<doubles;n++)tasks.push({allocation,key,weekly,sessionIndex:n,length:2,sessionId:id()});
-   for(let n=0;n<weekly-doubles*2;n++)tasks.push({allocation,key,weekly,sessionIndex:doubles+n,length:1,sessionId:id()});
+   allocationRequirements.set(allocation,{weekly,doubles,key});
   }
   // Build every stream's lessons into scheduling bundles first. Then solve
   // the whole timetable together: a simultaneous block in one stream must
@@ -211,6 +211,37 @@ export async function onRequestPost({request,env}){
    const group=synchronizedLearningAreas[index],streamId=String(allocation.stream_id||"");
    return !group.stream_ids.length||group.stream_ids.includes(streamId)?index:-1;
   };
+  // Synchronized learning areas share one common weekly session template.
+  // Use the highest weekly requirement and highest double-block requirement
+  // across the group, then apply that same pattern to every member. This
+  // prevents a 4-lesson area and a 2-lesson area from drifting into separate
+  // timetable slots merely because their configured double patterns differ.
+  const synchronizedRequirements=new Map();
+  for(const allocation of allocations){
+   const syncIndex=syncIndexFor(allocation);
+   if(syncIndex<0)continue;
+   const groupKey=String(allocation.grade_level_id)+"|"+String(syncIndex);
+   const requirement=allocationRequirements.get(allocation);
+   const prior=synchronizedRequirements.get(groupKey)||{weekly:0,doubles:0,allocations:[]};
+   prior.weekly=Math.max(prior.weekly,requirement.weekly);
+   prior.doubles=Math.max(prior.doubles,requirement.doubles);
+   prior.allocations.push(allocation);
+   synchronizedRequirements.set(groupKey,prior);
+  }
+  const addTasks=(allocation,weekly,doubles,key)=>{
+   for(let n=0;n<doubles;n++)tasks.push({allocation,key,weekly,sessionIndex:n,length:2,sessionId:id()});
+   for(let n=0;n<weekly-doubles*2;n++)tasks.push({allocation,key,weekly,sessionIndex:doubles+n,length:1,sessionId:id()});
+  };
+  const scheduledSynchronized=new Set();
+  for(const allocation of allocations){
+   const syncIndex=syncIndexFor(allocation),requirement=allocationRequirements.get(allocation);
+   if(syncIndex<0){addTasks(allocation,requirement.weekly,requirement.doubles,requirement.key);continue;}
+   const groupKey=String(allocation.grade_level_id)+"|"+String(syncIndex);
+   if(scheduledSynchronized.has(groupKey))continue;
+   scheduledSynchronized.add(groupKey);
+   const shared=synchronizedRequirements.get(groupKey);
+   for(const member of shared.allocations)addTasks(member,shared.weekly,shared.doubles,allocationRequirements.get(member).key);
+  }
   const parallelPartners=new Map();
   for(const pair of parallelPairs){
    const [left,right]=pair.split("|");
