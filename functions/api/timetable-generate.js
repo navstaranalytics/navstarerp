@@ -315,7 +315,7 @@ export async function onRequestPost({request,env}){
   // Scale the backtracking budget to the actual number of shared lesson
   // blocks, while retaining a hard wall-clock ceiling for Worker safety.
   const searchLimit=Math.max(360,Math.min(1000,bundles.length*6));
-  const searchDeadline=Date.now()+2600;
+  let searchDeadline=0;
   // Precompute invariant bundle/member data once. Rebuilding Sets, Maps,
   // matching distribution rules and scanning slot lists at every search node
   // was consuming the Worker CPU budget before backtracking could progress.
@@ -449,6 +449,9 @@ export async function onRequestPost({request,env}){
    }
    return false;
   };
+  // Start the bounded search clock only after all bundle metadata and indexes are prepared.
+  // Precomputation is setup work, not time spent exploring timetable placements.
+  searchDeadline=Date.now()+2600;
   if(placeAll(bundles))planned.push(...groupPlanned);
   else{
    for(const task of tasks){
