@@ -309,8 +309,8 @@ export async function onRequestPost({request,env}){
   // especially when synchronized subjects produced many shared bundles.
   // Scale the backtracking budget to the actual number of shared lesson
   // blocks, while retaining a hard wall-clock ceiling for Worker safety.
-  const searchLimit=Math.max(120,Math.min(480,bundles.length*2));
-  const searchDeadline=Date.now()+1800;
+  const searchLimit=Math.max(600,Math.min(2400,bundles.length*8));
+  const searchDeadline=Date.now()+6500;
   // Precompute invariant bundle/member data once. Rebuilding Sets, Maps,
   // matching distribution rules and scanning slot lists at every search node
   // was consuming the Worker CPU budget before backtracking could progress.
@@ -382,7 +382,7 @@ export async function onRequestPost({request,env}){
    let selectedIndex=-1,selectedOptions=null;
    // Re-evaluate a small window for a constrained-first choice. This keeps
    // each search node bounded even when a school has hundreds of sessions.
-   const scanCount=Math.min(3,remaining.length);
+   const scanCount=Math.min(8,remaining.length);
    for(let i=0;i<scanCount;i++){
     const options=candidateSlots(remaining[i]);
     if(!options.length)continue;
@@ -394,7 +394,7 @@ export async function onRequestPost({request,env}){
    // If the sample window is blocked, find the first feasible remaining
    // bundle rather than incorrectly declaring the entire timetable impossible.
    if(selectedIndex<0){
-    for(let i=scanCount;i<Math.min(remaining.length,scanCount+12);i++){
+    for(let i=scanCount;i<Math.min(remaining.length,scanCount+20);i++){
      const options=candidateSlots(remaining[i]);
      if(options.length){selectedIndex=i;selectedOptions=options;break;}
      if(Date.now()>searchDeadline){searchTimedOut=true;return false;}
