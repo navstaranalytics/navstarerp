@@ -136,7 +136,7 @@ function academicsPage(){
  ];
  return head('ACADEMIC GOVERNANCE','CBE & 8-4-4 curriculum control','Super Admin controls each school’s curriculum and divisions. The school receives the matching class and learning-area catalogue automatically.')+
  panel('School divisions','Choose divisions in each school profile. Schools can activate/deactivate assigned classes; class names and definitions remain centrally managed.','<div class="county-grid">'+stageGroups.map(x=>'<div class="county"><b>'+x[0]+'</b><div class="small muted">'+x[1]+'</div></div>').join('')+'</div>')+
- panel('Central learning-area catalogue','Manage the master list shared with schools. Add a learning area, set the curriculum and level it applies to, assign a pathway where relevant, and mark it compulsory or optional. Changes are saved centrally and synchronized to school records.','<div class="panel-pad"><div class="table-tools"><button class="btn" type="button" id="addCatalogueArea">Add learning area</button><button class="btn light" type="button" id="saveCatalogueAreas">Save catalogue</button><span id="learningAreaCatalogueStatus" class="small muted">Loading catalogue…</span></div><div id="learningAreaCatalogueList" class="table-wrap"><div class="empty">Loading learning areas…</div></div></div>')+
+ panel('Central learning-area catalogue','Manage the master list shared with schools. Add a learning area, set the curriculum and phase it applies to, assign a pathway where relevant, and mark it compulsory or optional. Changes are saved centrally and synchronized to school records.','<div class="panel-pad"><div class="table-tools"><button class="btn" type="button" id="addCatalogueArea">Add learning area</button><button class="btn light" type="button" id="saveCatalogueAreas">Save catalogue</button><span id="learningAreaCatalogueStatus" class="small muted">Loading catalogue…</span></div><div id="learningAreaCatalogueList" class="table-wrap"><div class="empty">Loading learning areas…</div></div></div>')+
  panel('Kenyan CBE learning-area templates','Mandatory areas are seeded as required. Optional areas are available for each school to activate where offered.','<div class="list">'+cbeAreas.map(x=>'<div class="list-row"><div><b>'+x[0]+'</b><small>'+x[1]+'</small></div>'+pill('CBE template')+'</div>').join('')+'</div>')+
  panel('Senior School pathways','A student chooses a pathway and selects three additional learning areas; at least two should be from the chosen pathway.','<div class="grid3">'+[['STEM','Biology, Chemistry, Physics, General Science, Agriculture, Computer Studies, Home Science and technical subjects'],['Social Sciences','Languages, Literature, Religious Education, Business Studies, History and Citizenship, Geography'],['Arts & Sports Science','Sports and Recreation, Music and Dance, Theatre and Film, Fine Arts']].map(x=>'<div class="panel panel-pad"><b>'+x[0]+'</b><p class="small muted">'+x[1]+'</p></div>').join('')+'</div>')+
  panel('8-4-4 learning-area templates','Primary Standards 1–8 and Secondary Forms 1–4 are provisioned separately from CBE. English, Kiswahili and Mathematics are marked mandatory; other approved subjects are available as school-selected options.','<div class="list">'+['Standards 1–8: English · Kiswahili · Mathematics (core), with Science and Technology, Social Studies, Religious Education, Agriculture, Home Science, Art and Craft, Music, PE and Computer Studies available as school options.','Forms 1–4: English · Kiswahili · Mathematics (core), with Biology, Chemistry, Physics, Geography, History and Government','CRE · IRE · HRE · Business Studies · Agriculture · Computer Studies','Home Science · Art and Design · Music · French · German · Arabic','Woodwork · Metalwork · Building Construction · Power Mechanics · Electricity · Aviation Technology'].map(x=>'<div class="list-row"><b>'+x+'</b>'+pill('8-4-4 catalogue')+'</div>').join('')+'</div>')+
@@ -206,22 +206,40 @@ async function wireLearningAreaCatalogue(){
  const pathwayNames=['STEM','Social Sciences','Arts & Sports Science'];
  const readPathways=a=>{let v=a.pathways??a.pathway??[];if(typeof v==='string'){try{const p=JSON.parse(v);if(Array.isArray(p))v=p;else v=[v]}catch{v=v?[v]:[]}}return [...new Set((Array.isArray(v)?v:[v]).map(x=>String(x||'').trim()).filter(x=>pathwayNames.includes(x)))]};
  let areas=[];
+ const phaseLabel=(curriculum,raw)=>{
+  const level=String(raw||"").trim(),code=level.toUpperCase().replace(/\s+/g,"");
+  if(/cbe|cbc|competency/i.test(curriculum)){
+   if(["PP1","PP2"].includes(code)||level==="Pre-Primary")return "Pre-Primary";
+   if(/^G[1-6]$/.test(code)||level==="Primary")return "Primary";
+   if(/^G[7-9]$/.test(code)||level==="Junior School")return "Junior School";
+   if(/^G1[0-2]$/.test(code)||level==="Senior School")return "Senior School";
+  }
+  if(/8-4-4|844/i.test(curriculum)){
+   if(/^STD[1-8]$/.test(code)||level==="Primary"||level==="8-4-4 Primary")return "Primary";
+   if(/^(FORM|F)[1-4]$/.test(code)||level==="Secondary"||level==="8-4-4 Secondary")return "Secondary";
+  }
+  return level;
+ };
  const normalize=items=>{
   const merged=new Map();
-  for(const raw of items){const a={...raw},key=[a.curriculum,String(a.level||a.stage_code||''),String(a.code||'').trim().toUpperCase()].join('|');a.level=a.level||a.stage_code||'';a.pathways=readPathways(a);delete a.pathway;
+  for(const raw of items){const a={...raw};a.level=phaseLabel(a.curriculum,a.level||a.stage_code||"");a.pathways=readPathways(a);delete a.pathway;
+   const key=[a.curriculum,a.level,String(a.code||"").trim().toUpperCase()].join("|");
    if(!merged.has(key)){merged.set(key,a);continue}
-   const old=merged.get(key);old.pathways=[...new Set([...old.pathways,...a.pathways])];old.mandatory=Number(old.mandatory)===1||Number(a.mandatory)===1?1:0;if(!old.name)old.name=a.name;
+   const old=merged.get(key),shared=!old.pathways.length||!a.pathways.length;old.pathways=shared?[]:[...new Set([...old.pathways,...a.pathways])];old.mandatory=Number(old.mandatory)===1||Number(a.mandatory)===1?1:0;if(!old.name)old.name=a.name;
   }
   return [...merged.values()];
  };
- const rowHtml=(a,i)=>'<tr><td><select data-cat-field="curriculum" data-index="'+i+'">'+['Kenyan CBE','Kenyan 8-4-4','International / Cambridge','Custom'].map(v=>'<option '+(a.curriculum===v?'selected':'')+'>'+v+'</option>').join('')+'</select></td><td><input class="field" style="width:90px" data-cat-field="level" data-index="'+i+'" value="'+esc(a.level||'')+'" placeholder="e.g. G10"></td><td><input class="field" style="width:80px" data-cat-field="code" data-index="'+i+'" value="'+esc(a.code||'')+'" placeholder="CODE"></td><td><input class="field" style="min-width:150px" data-cat-field="name" data-index="'+i+'" value="'+esc(a.name||'')+'" placeholder="Learning area"></td><td><div class="small" style="display:grid;gap:3px">'+pathwayNames.map(p=>'<label style="white-space:nowrap"><input type="checkbox" data-cat-pathway="'+p+'" data-index="'+i+'" '+(a.pathways.includes(p)?'checked':'')+' style="width:auto"> '+p+'</label>').join('')+'</div></td><td><select data-cat-field="mandatory" data-index="'+i+'"><option value="1" '+(Number(a.mandatory)===1?'selected':'')+'>Compulsory</option><option value="0" '+(Number(a.mandatory)!==1?'selected':'')+'>Optional</option></select></td><td><button class="tiny" type="button" data-cat-delete="'+i+'">Remove</button></td></tr>';
+ const rowHtml=(a,i)=>{
+  const phases=a.curriculum==="Kenyan CBE"?["Pre-Primary","Primary","Junior School","Senior School"]:a.curriculum==="Kenyan 8-4-4"?["Primary","Secondary"]:["Pre-Primary","Primary","Junior School","Senior School","Secondary"];
+  return '<tr><td><select data-cat-field="curriculum" data-index="'+i+'">'+['Kenyan CBE','Kenyan 8-4-4','International / Cambridge','Custom'].map(v=>'<option '+(a.curriculum===v?'selected':'')+'>'+v+'</option>').join('')+'</select></td><td><select data-cat-field="level" data-index="'+i+'">'+phases.map(v=>'<option value="'+v+'" '+(a.level===v?'selected':'')+'>'+v+'</option>').join('')+'</select></td><td><input class="field" style="width:80px" data-cat-field="code" data-index="'+i+'" value="'+esc(a.code||'')+'" placeholder="CODE"></td><td><input class="field" style="min-width:150px" data-cat-field="name" data-index="'+i+'" value="'+esc(a.name||'')+'" placeholder="Learning area"></td><td><div class="small" style="display:grid;gap:3px">'+pathwayNames.map(p=>'<label style="white-space:nowrap"><input type="checkbox" data-cat-pathway="'+p+'" data-index="'+i+'" '+(a.pathways.includes(p)?'checked':'')+' style="width:auto"> '+p+'</label>').join('')+'</div></td><td><select data-cat-field="mandatory" data-index="'+i+'"><option value="1" '+(Number(a.mandatory)===1?'selected':'')+'>Compulsory</option><option value="0" '+(Number(a.mandatory)!==1?'selected':'')+'>Optional</option></select></td><td><button class="tiny" type="button" data-cat-delete="'+i+'">Remove</button></td></tr>';
+ };
  const render=()=>{
   const groups=new Map();
   areas.forEach((a,i)=>{const key=(a.curriculum||'')+'|'+(a.level||'');if(!groups.has(key))groups.set(key,[]);groups.get(key).push({a,i})});
   host.innerHTML=[...groups.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([key,items])=>{
-   const [curriculum,level]=key.split('|'),senior=curriculum==='Kenyan CBE'&&/^G1[0-2]$/i.test(level);
+   const [curriculum,level]=key.split('|'),senior=curriculum==='Kenyan CBE'&&level==='Senior School';
    const body=senior?pathwayNames.map(p=>{const rows=items.filter(({a})=>a.pathways.includes(p));return '<tr><th colspan="7" style="text-align:left;background:var(--surface-2)">'+p+' pathway <span class="muted small">('+rows.length+' areas)</span></th></tr>'+rows.map(({a,i})=>rowHtml(a,i)).join('')}).join('')+'<tr><th colspan="7" style="text-align:left;background:var(--surface-2)">Common / compulsory across pathways</th></tr>'+items.filter(({a})=>!a.pathways.length).map(({a,i})=>rowHtml(a,i)).join('') :items.map(({a,i})=>rowHtml(a,i)).join('');
-   return '<section class="panel panel-pad" style="margin:10px 0"><h3 style="margin:0 0 8px">'+esc(curriculum)+' · '+esc(level)+'</h3><div class="table-wrap"><table><thead><tr><th>Curriculum</th><th>Level</th><th>Code</th><th>Learning area</th><th>Pathway assignment</th><th>Requirement</th><th></th></tr></thead><tbody>'+body+'</tbody></table></div></section>';
+   return '<section class="panel panel-pad" style="margin:10px 0"><h3 style="margin:0 0 8px">'+esc(curriculum)+' · '+esc(level)+'</h3><div class="table-wrap"><table><thead><tr><th>Curriculum</th><th>Phase</th><th>Code</th><th>Learning area</th><th>Pathway assignment</th><th>Requirement</th><th></th></tr></thead><tbody>'+body+'</tbody></table></div></section>';
   }).join('')||'<div class="empty">No learning areas in the catalogue yet. Add the first one above.</div>';
  };
  try{
@@ -233,12 +251,12 @@ async function wireLearningAreaCatalogue(){
  }catch(e){status.textContent=e.message;host.innerHTML='<div class="empty">'+esc(e.message)+'</div>';return}
  host.onchange=e=>{
   const field=e.target.closest('[data-cat-field]');
-  if(field){const a=areas[Number(field.dataset.index)];if(!a)return;a[field.dataset.catField]=field.dataset.catField==='mandatory'?Number(field.value):field.value;status.textContent='Unsaved changes';return}
+  if(field){const a=areas[Number(field.dataset.index)];if(!a)return;const key=field.dataset.catField;a[key]=key==="mandatory"?Number(field.value):field.value;if(key==="curriculum"){const phases=a.curriculum==="Kenyan CBE"?["Pre-Primary","Primary","Junior School","Senior School"]:a.curriculum==="Kenyan 8-4-4"?["Primary","Secondary"]:["Pre-Primary","Primary","Junior School","Senior School","Secondary"];if(!phases.includes(a.level))a.level=phases[0];render()}status.textContent="Unsaved changes";return}
   const check=e.target.closest('[data-cat-pathway]');
   if(check){const a=areas[Number(check.dataset.index)];if(!a)return;const p=check.dataset.catPathway;a.pathways=check.checked?[...new Set([...a.pathways,p])]:a.pathways.filter(x=>x!==p);status.textContent='Unsaved changes';render()}
  };
  host.onclick=e=>{const b=e.target.closest('[data-cat-delete]');if(!b)return;areas.splice(Number(b.dataset.catDelete),1);render();status.textContent='Unsaved changes';};
- add.onclick=()=>{areas.push({curriculum:'Kenyan CBE',level:'G10',code:'NEW',name:'New learning area',pathways:[],mandatory:0});render();status.textContent='New learning area added. Complete its details and pathway assignments.'};
+ add.onclick=()=>{areas.push({curriculum:'Kenyan CBE',level:'Senior School',code:'NEW',name:'New learning area',pathways:[],mandatory:0});render();status.textContent='New learning area added. Complete its details and pathway assignments.'};
  save.onclick=async()=>{
   save.disabled=true;status.textContent='Saving the central catalogue and updating school records…';
   try{
