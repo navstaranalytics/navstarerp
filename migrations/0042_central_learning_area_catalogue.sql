@@ -49,7 +49,7 @@ WITH classified AS (
       ELSE 'GRADE:' || upper(la.stage_code)
     END AS phase_key,
     upper(COALESCE(NULLIF(trim(la.code),''),NULLIF(trim(la.catalogue_code),''),trim(la.name))) AS canonical_code,
-    CASE WHEN json_valid(COALESCE(NULLIF(la.pathways_json,''),'')) THEN NULLIF(la.pathways_json,'') WHEN la.pathway IS NULL OR trim(la.pathway)='' THEN NULL ELSE json_array(la.pathway) END AS canonical_pathways
+    CASE WHEN json_valid(COALESCE(NULLIF(la.pathways_json,''),'')) THEN NULLIF(la.pathways_json,'') WHEN json_valid(COALESCE(NULLIF(la.pathway,''),'')) THEN NULLIF(la.pathway,'') WHEN la.pathway IS NULL OR trim(la.pathway)='' THEN NULL ELSE json_array(la.pathway) END AS canonical_pathways
   FROM learning_areas la
 ),
 canonical AS (
@@ -106,7 +106,7 @@ WITH classified AS (
     END AS phase_key,
     upper(COALESCE(NULLIF(trim(la.code),''),NULLIF(trim(la.catalogue_code),''),trim(la.name))) AS canonical_code,
     CASE WHEN json_valid(COALESCE(NULLIF(la.pathways_json,''),'')) THEN NULLIF(la.pathways_json,'') WHEN la.pathway IS NULL OR trim(la.pathway)='' THEN NULL ELSE json_array(la.pathway) END AS canonical_pathways,
-    COALESCE((SELECT group_concat(pathway_value,'|') FROM (SELECT lower(trim(value)) AS pathway_value FROM json_each(COALESCE(CASE WHEN json_valid(NULLIF(la.pathways_json,'')) THEN NULLIF(la.pathways_json,'') WHEN la.pathway IS NULL OR trim(la.pathway)='' THEN NULL ELSE json_array(la.pathway) END,'[]')) ORDER BY lower(trim(value)))),'') AS pathways_key
+    COALESCE((SELECT group_concat(pathway_value,'|') FROM (SELECT lower(trim(value)) AS pathway_value FROM json_each(COALESCE(CASE WHEN json_valid(NULLIF(la.pathways_json,'')) THEN NULLIF(la.pathways_json,'') WHEN json_valid(NULLIF(la.pathway,'')) THEN NULLIF(la.pathway,'') WHEN la.pathway IS NULL OR trim(la.pathway)='' THEN NULL ELSE json_array(la.pathway) END,'[]')) ORDER BY lower(trim(value)))),'') AS pathways_key
   FROM learning_areas la
 )
 UPDATE learning_areas
