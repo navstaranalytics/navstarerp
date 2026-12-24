@@ -32,9 +32,6 @@
       "*/15 * * * *"
     ]
   },
-  "limits": {
-    "cpu_ms": 300000
-  },
   "previews": {
     "d1_databases": [
       {
