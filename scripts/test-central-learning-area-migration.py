@@ -28,6 +28,7 @@ INSERT INTO learning_areas
 VALUES
 ('path10','school-a','Kenyan CBE','SCI','SCI','Integrated Science','G10','STEM','["STEM","Social Sciences"]',1,0),
 ('path11','school-a','Kenyan CBE','SCI','SCI','Integrated Science','G11','Social Sciences','["Social Sciences","STEM"]',1,0),
+('path12','school-a','Kenyan CBE','SCI','SCI','Integrated Science','G12','["Social Sciences","STEM"]',NULL,1,0),
 ('std1','school-a','Kenyan 8-4-4','ENG','ENG','English','STD 1',NULL,NULL,1,1),
 ('std8','school-a','Kenyan 8-4-4','ENG','ENG','English','STD 8',NULL,NULL,1,1),
 ('form1','school-a','Kenyan 8-4-4','MAT','MAT','Mathematics','FORM 1',NULL,NULL,1,1),
@@ -42,7 +43,7 @@ assert catalogue_id("pp1") == catalogue_id("pp2"), "PP1 and PP2 must share one P
 assert catalogue_id("g1") == catalogue_id("g6"), "Grades 1-6 must share one Primary identity"
 assert catalogue_id("g7") == catalogue_id("g9"), "Grades 7-9 must share one Junior identity"
 assert catalogue_id("g10") == catalogue_id("g11") == catalogue_id("g12"), "Grades 10-12 must share one Senior identity"
-assert catalogue_id("path10") == catalogue_id("path11"), "Pathway identity must ignore JSON ordering"
+assert catalogue_id("path10") == catalogue_id("path11") == catalogue_id("path12"), "Pathway identity must ignore JSON ordering and legacy JSON-in-pathway storage"
 assert catalogue_id("std1") == catalogue_id("std8"), "8-4-4 Standards 1-8 must share one Primary identity"
 assert catalogue_id("form1") == catalogue_id("form4"), "8-4-4 Forms 1-4 must share one Secondary identity"
 assert catalogue_id("g1") != catalogue_id("std1"), "CBE and 8-4-4 identities must remain separate"
