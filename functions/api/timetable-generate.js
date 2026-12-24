@@ -139,7 +139,7 @@ export async function onRequestPost({request,env}){
   const requestedPeriods=Math.max(2,Math.min(20,Math.floor(Number(b.lessons_per_day)||12)));const defaultSchedule={start_time:startTime,end_time:endTime,period_minutes:duration,lessons_per_day:requestedPeriods,days,breaks,combined_class_timetable:combinedClassTimetable};
   const stageSchedules={};
   const scheduleFor=a=>{const profile="school-wide",saved=savedProfiles.get("school-wide")||[...savedProfiles.values()][0]||defaultSchedule,schedule={start_time:String(saved.start_time||defaultSchedule.start_time),end_time:String(saved.end_time||defaultSchedule.end_time),period_minutes:Math.max(25,Math.min(120,Math.floor(Number(saved.period_minutes)||defaultSchedule.period_minutes))),lessons_per_day:Number(saved.lessons_per_day)>0?Math.max(2,Math.min(20,Math.floor(Number(saved.lessons_per_day)))):null,days:(Array.isArray(saved.days)?saved.days:defaultSchedule.days).map(Number).filter(x=>x>=1&&x<=7),breaks:(Array.isArray(saved.breaks)?saved.breaks:defaultSchedule.breaks).map(x=>({after_period:Math.floor(Number(x.after_period)),duration_minutes:Math.floor(Number(x.duration_minutes)),label:String(x.label||"Break")})).filter(x=>x.duration_minutes>0)};if(!schedule.lessons_per_day){const oldBreakMinutes=schedule.breaks.reduce((sum,x)=>sum+x.duration_minutes,0),oldAvailable=timeToMinutes(schedule.end_time)-timeToMinutes(schedule.start_time)-oldBreakMinutes;schedule.lessons_per_day=Math.floor(oldAvailable/schedule.period_minutes)}const breakMinutes=schedule.breaks.reduce((sum,x)=>sum+x.duration_minutes,0),expectedEnd=timeToMinutes(schedule.start_time)+schedule.lessons_per_day*schedule.period_minutes+breakMinutes;if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.start_time)||!schedule.days.length||schedule.lessons_per_day<2||schedule.lessons_per_day>20||expectedEnd>1439||schedule.breaks.length>8||schedule.breaks.some(x=>!Number.isInteger(x.after_period)||x.after_period<1||x.after_period>schedule.lessons_per_day||!Number.isInteger(x.duration_minutes)||x.duration_minutes>90)||new Set(schedule.breaks.map(x=>x.after_period)).size!==schedule.breaks.length)throw new Error("The saved "+profile+" schedule is invalid. Check its lesson count, interval positions and durations, then save it again.");schedule.breaks.sort((x,y)=>x.after_period-y.after_period);schedule.end_time=toTime(expectedEnd);stageSchedules[profile]=schedule;return{profile,schedule};};
-  const existingRows=await env.DB.prepare("SELECT grade_level_id,stream_id,learning_area_id,staff_id,weekday,start_time,end_time,room,generated_run_id FROM timetable_entries WHERE school_id=? AND academic_year_id=? AND (term_id IS ? OR term_id IS NULL)").bind(schoolId,yearId,termId).all();
+  const existingRows=await env.DB.prepare("SELECT te.grade_level_id,te.stream_id,te.learning_area_id,te.staff_id,te.weekday,te.start_time,te.end_time,te.room,te.generated_run_id,la.department_id FROM timetable_entries te LEFT JOIN learning_areas la ON la.id=te.learning_area_id AND la.school_id=te.school_id WHERE te.school_id=? AND te.academic_year_id=? AND (te.term_id IS ? OR te.term_id IS NULL)").bind(schoolId,yearId,termId).all();
   const runRows=await env.DB.prepare("SELECT id,entries_json FROM timetable_generation_runs WHERE school_id=? AND academic_year_id=? AND (term_id IS ? OR term_id IS NULL)").bind(schoolId,yearId,termId).all();
   const scopedExisting=(existingRows.results||[]).filter(x=>generationScope==="school"||String(x.grade_level_id)===String(targetGradeId));
   const scopedRuns=(runRows.results||[]).map(run=>({...run,entries:(()=>{try{return JSON.parse(run.entries_json||"[]")}catch{return []}})()})).filter(run=>generationScope==="school"||run.entries.some(entry=>String(entry.grade_level_id)===String(targetGradeId)));
@@ -147,13 +147,14 @@ export async function onRequestPost({request,env}){
   const planned=[],unplaced=[],slotCache=new Map(),dailyLoads=new Map(),dailySessionCounts=new Map(),classDayLoads=new Map(),doubleDayLoads=new Map(),periodLoads=new Map(),tasks=[];
   // Index occupied periods by class/day and teacher/day. Avoid scanning every
   // school's timetable entry for every candidate slot in the solver.
-  const classOccupancy=new Map(),teacherOccupancy=new Map();
+  const classOccupancy=new Map(),classStreamOccupancy=new Map(),teacherOccupancy=new Map();
   const pushIndex=(map,key,row)=>{if(!map.has(key))map.set(key,[]);map.get(key).push(row)};
   const popIndex=(map,key,row)=>{const rows=map.get(key);if(!rows)return;const at=rows.lastIndexOf(row);if(at>=0)rows.splice(at,1);if(!rows.length)map.delete(key)};
   const classDayKey=row=>String(row.weekday)+"|"+String(row.grade_level_id);
+  const classStreamDayKey=row=>classDayKey(row)+"|"+String(row.stream_id||"");
   const teacherDayKey=row=>String(row.weekday)+"|"+String(row.staff_id);
-  const reserve=row=>{pushIndex(classOccupancy,classDayKey(row),row);if(row.staff_id)pushIndex(teacherOccupancy,teacherDayKey(row),row)};
-  const unreserve=row=>{popIndex(classOccupancy,classDayKey(row),row);if(row.staff_id)popIndex(teacherOccupancy,teacherDayKey(row),row)};
+  const reserve=row=>{pushIndex(classOccupancy,classDayKey(row),row);pushIndex(classStreamOccupancy,classStreamDayKey(row),row);if(row.staff_id)pushIndex(teacherOccupancy,teacherDayKey(row),row)};
+  const unreserve=row=>{popIndex(classOccupancy,classDayKey(row),row);popIndex(classStreamOccupancy,classStreamDayKey(row),row);if(row.staff_id)popIndex(teacherOccupancy,teacherDayKey(row),row)};
   for(const row of (existingRows.results||[]).filter(x=>!(generationScope==="school"||String(x.grade_level_id)===String(targetGradeId))))reserve({...row,start:timeToMinutes(row.start_time),end:timeToMinutes(row.end_time)});
   // A saved simultaneous group can deliberately span several streams.
   // In that case the same learning area and teacher represent one combined
@@ -365,7 +366,7 @@ export async function onRequestPost({request,env}){
     const idealGap=meta.teachingDays.length/meta.weeklySessions;
     const spacingPenalty=scheduledDays.length?Math.max(0,idealGap-nearestGap)*3000:0;
     const adjacentRepeat=scheduledDays.some(value=>Math.abs(value-candidatePosition)===1)?1:0;
-    const sameClass=(classOccupancy.get(String(day)+"|"+meta.gradeId)||[]).filter(row=>String(row.stream_id||"")===meta.streamId);
+    const sameClass=classStreamOccupancy.get(String(day)+"|"+meta.gradeId+"|"+meta.streamId)||[];
     const departmentAdjacent=!!meta.departmentId&&sameClass.some(row=>String(row.department_id||"")===meta.departmentId&&(Number(row.period)===Number(slots[0].period)-1||Number(row.period)===Number(slots[slots.length-1].period)+1));
     const departmentPenalty=departmentAdjacent?1000000:0;
     const sequenceBonus=meta.sequences.reduce((bonus,pair)=>{
