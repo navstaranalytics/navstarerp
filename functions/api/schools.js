@@ -143,7 +143,7 @@ export async function syncSchoolLearningAreas(db,schoolId,curriculum,levels){
  let catalogue=[];try{catalogue=JSON.parse(central?.setting_value||"{}").areas||[]}catch{}
  const stageSet=new Set(configuredGradeSpecs(levels).map(x=>x[0]));
  const phaseForStage=stage=>{
-  const code=String(stage||"").toUpperCase().replace(/\\s+/g,"");
+  const code=String(stage||"").toUpperCase().replace(/\s+/g,"");
   if(/cbe|cbc|competency/i.test(curriculum)){
    if(/^PP[12]$/.test(code))return "Pre-Primary";
    if(/^G[1-6]$/.test(code))return "Primary";
