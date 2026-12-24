@@ -772,15 +772,55 @@ const [verify,profile]=await Promise.all([
     if(!ids.length||ids.length>100||![0,1].includes(active))return json({ok:false,error:"Choose between 1 and 100 learning areas and a valid offering status."},400);
     try{
       const placeholders=ids.map(()=>"?").join(",");
-      const current=await env.DB.prepare("SELECT id,is_mandatory FROM learning_areas WHERE school_id=? AND id IN ("+placeholders+")").bind(schoolId,...ids).all();
+      const current=await env.DB.prepare("SELECT id,is_mandatory,catalogue_id FROM learning_areas WHERE school_id=? AND id IN ("+placeholders+")").bind(schoolId,...ids).all();
       if((current.results||[]).length!==ids.length)return json({ok:false,error:"Some learning areas are no longer available in this school. Refresh and try again."},409);
-      await env.DB.batch(ids.map(recordId=>env.DB.prepare("UPDATE learning_areas SET is_active=? WHERE id=? AND school_id=?").bind(active,recordId,schoolId)));
+      const catalogueIds=[...new Set((current.results||[]).map(x=>x.catalogue_id).filter(Boolean))];
+       await env.DB.batch([...ids.map(recordId=>env.DB.prepare("UPDATE learning_areas SET is_active=? WHERE id=? AND school_id=?").bind(active,recordId,schoolId)),...catalogueIds.map(catalogueId=>env.DB.prepare("UPDATE learning_area_catalogue SET is_active=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND school_id=?").bind(active,catalogueId,schoolId))]);
       if(active===1)await syncCompulsoryLearningAreas(env.DB,schoolId);
       const saved=await env.DB.prepare("SELECT id,is_active FROM learning_areas WHERE school_id=? AND id IN ("+placeholders+")").bind(schoolId,...ids).all();
       if((saved.results||[]).length!==ids.length||(saved.results||[]).some(x=>Number(x.is_active)!==active))throw new Error("Learning-area offering verification failed.");
       await audit(env.DB,a.user,schoolId,"learning_areas.phase_offering_updated","learning_areas",ids.join(","));
       return json({ok:true,savedCount:ids.length,message:"Learning-area offering updated."});
     }catch(error){console.error("NAVSTAR learning-area phase update",error);return json({ok:false,error:"Learning-area offering could not be saved and verified. Refresh before retrying."},500)}
+  }
+  if(pathParts.slice(-2).join("/") === "learning-areas/bulk-settings"){
+    if(!allowed(a.user,permissionFor("learning-areas",true)))return json({ok:false,error:"Your role does not have permission to manage learning areas."},403);
+    let body;try{body=await request.json()}catch{return json({ok:false,error:"Invalid learning-area settings."},400)}
+    const ids=[...new Set((Array.isArray(body.ids)?body.ids:[]).map(x=>String(x||"").trim()).filter(Boolean))],schoolId=a.user.is_super_admin?String(body.school_id||""):a.user.school_id;
+    const allowedFields=["is_mandatory","subject_type","weekly_lessons","double_lessons_per_week","department_id"],entries=allowedFields.filter(key=>Object.prototype.hasOwnProperty.call(body,key));
+    if(!schoolId||(!a.user.is_super_admin&&body.school_id&&body.school_id!==schoolId))return json({ok:false,error:"School workspace is required."},403);
+    if(!ids.length||ids.length>100||!entries.length)return json({ok:false,error:"Select learning areas and at least one setting to save."},400);
+    if(Object.prototype.hasOwnProperty.call(body,"is_mandatory")&&![0,1].includes(Number(body.is_mandatory)))return json({ok:false,error:"Choose whether the learning area is compulsory or elective."},400);
+    if(Object.prototype.hasOwnProperty.call(body,"subject_type")&&!String(body.subject_type||"").trim())return json({ok:false,error:"Choose a valid learning-area type."},400);
+    const weekly=Object.prototype.hasOwnProperty.call(body,"weekly_lessons")?Number(body.weekly_lessons):null;
+    const doubles=Object.prototype.hasOwnProperty.call(body,"double_lessons_per_week")?Number(body.double_lessons_per_week):null;
+    if(weekly!==null&&(!Number.isInteger(weekly)||weekly<1||weekly>14))return json({ok:false,error:"Lessons per week must be a whole number from 1 to 14."},400);
+    if(doubles!==null&&(!Number.isInteger(doubles)||doubles<0||doubles>7||(weekly!==null&&doubles*2>weekly)))return json({ok:false,error:"Double lessons must be a whole number and cannot exceed half the weekly lessons."},400);
+    try{
+      const placeholders=ids.map(()=>"?").join(",");
+      const current=await env.DB.prepare("SELECT id,catalogue_id FROM learning_areas WHERE school_id=? AND id IN ("+placeholders+")").bind(schoolId,...ids).all();
+      if((current.results||[]).length!==ids.length)return json({ok:false,error:"Some learning areas are no longer available in this school. Refresh and try again."},409);
+      if(Object.prototype.hasOwnProperty.call(body,"department_id")&&body.department_id){
+        const department=await env.DB.prepare("SELECT id FROM school_departments WHERE id=? AND school_id=? AND status='active'").bind(String(body.department_id),schoolId).first();
+        if(!department)return json({ok:false,error:"Choose an active department belonging to this school."},409);
+      }
+      const sets=entries.map(key=>key+"=?").join(",");
+      const values=entries.map(key=>key==="department_id"?(body[key]||null):key==="subject_type"?String(body[key]).trim():Number(body[key]));
+      const statements=ids.map(recordId=>env.DB.prepare("UPDATE learning_areas SET "+sets+",school_customized=1,source_template='school_custom' WHERE id=? AND school_id=?").bind(...values,recordId,schoolId));
+      const catalogueIds=[...new Set((current.results||[]).map(x=>x.catalogue_id).filter(Boolean))];
+      const centralFields=entries.filter(key=>["is_mandatory","subject_type","weekly_lessons","double_lessons_per_week"].includes(key));
+      if(centralFields.length){
+        const centralSet=centralFields.map(key=>key+"=?").join(",");
+        const centralValues=centralFields.map(key=>key==="subject_type"?String(body[key]).trim():Number(body[key]));
+        for(const catalogueId of catalogueIds)statements.push(env.DB.prepare("UPDATE learning_area_catalogue SET "+centralSet+",updated_at=CURRENT_TIMESTAMP WHERE id=? AND school_id=?").bind(...centralValues,catalogueId,schoolId));
+      }
+      await env.DB.batch(statements);
+      if(Number(body.is_mandatory)===1)await syncCompulsoryLearningAreas(env.DB,schoolId);
+      const saved=await env.DB.prepare("SELECT id FROM learning_areas WHERE school_id=? AND id IN ("+placeholders+")").bind(schoolId,...ids).all();
+      if((saved.results||[]).length!==ids.length)throw new Error("Learning-area settings verification failed.");
+      await audit(env.DB,a.user,schoolId,"learning_areas.central_settings_updated","learning_areas",ids.join(","));
+      return json({ok:true,savedCount:ids.length,message:"Learning-area settings saved successfully for all applicable classes."});
+    }catch(error){console.error("NAVSTAR central learning-area settings",error);return json({ok:false,error:"Learning-area settings could not be saved and verified. Refresh before retrying."},500)}
   }
   if(pathParts.slice(-2).join("/") === "grade-boundaries/bulk"){
     if(!allowed(a.user,permissionFor("grade-boundaries",true)))return json({ok:false,error:"Your role does not have permission to change grading boundaries."},403);
