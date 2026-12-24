@@ -142,18 +142,43 @@ export async function syncSchoolLearningAreas(db,schoolId,curriculum,levels){
  const central=await db.prepare("SELECT setting_value FROM platform_settings WHERE setting_key='learning_area_catalogue'").first().catch(()=>null);
  let catalogue=[];try{catalogue=JSON.parse(central?.setting_value||"{}").areas||[]}catch{}
  const stageSet=new Set(configuredGradeSpecs(levels).map(x=>x[0]));
+ const phaseForStage=stage=>{
+  const code=String(stage||"").toUpperCase().replace(/\\s+/g,"");
+  if(/cbe|cbc|competency/i.test(curriculum)){
+   if(/^PP[12]$/.test(code))return "Pre-Primary";
+   if(/^G[1-6]$/.test(code))return "Primary";
+   if(/^G[7-9]$/.test(code))return "Junior School";
+   if(/^G1[0-2]$/.test(code))return "Senior School";
+  }
+  if(/8-4-4|844/i.test(curriculum)){
+   if(/^STD[1-8]$/.test(code))return "Primary";
+   if(/^(FORM|F)[1-4]$/.test(code))return "Secondary";
+  }
+  return "GRADE:"+code;
+ };
+ const phaseForLevel=level=>{
+  const value=String(level||"").trim();
+  if(stageSet.has(value))return phaseForStage(value);
+  if(value==="8-4-4 Primary")return "Primary";
+  if(value==="8-4-4 Secondary")return "Secondary";
+  return value;
+ };
  for(const item of catalogue){
-  if(item.curriculum!==curriculum||!stageSet.has(String(item.level||"")))continue;
+  if(item.curriculum!==curriculum)continue;
   const code=String(item.code||"").trim().toUpperCase(),name=String(item.name||"").trim();
   if(!code||!name)continue;
   const mandatory=Number(item.mandatory)===1?1:0;
   let pathways=item.pathways??item.pathway??[];
   if(typeof pathways==="string"){try{const parsed=JSON.parse(pathways);pathways=Array.isArray(parsed)?parsed:[pathways]}catch{pathways=pathways?[pathways]:[]}}
   pathways=[...new Set((Array.isArray(pathways)?pathways:[pathways]).map(v=>String(v||"").trim()).filter(v=>["STEM","Social Sciences","Arts & Sports Science"].includes(v)))];
+  if(phaseForLevel(item.level)!=="Senior School")pathways=[];
   const pathwayValue=pathways.length?JSON.stringify(pathways):null;
-  const found=rows.find(x=>x.stage===item.level&&(x.code===code||String(x.name).toLowerCase()===name.toLowerCase()));
-  if(found){found.code=code;found.name=name;found.pathway=pathwayValue;found.type=mandatory?"mandatory":"optional";found.mandatory=mandatory;}
-  else rows.push({stage:item.level,code,name,pathway:pathwayValue,type:mandatory?"mandatory":"optional",mandatory});
+  const targets=[...stageSet].filter(stage=>phaseForStage(stage)===phaseForLevel(item.level));
+  for(const stage of targets){
+   const found=rows.find(x=>x.stage===stage&&(x.code===code||String(x.name).toLowerCase()===name.toLowerCase()));
+   if(found){found.code=code;found.name=name;found.pathway=pathwayValue;found.type=mandatory?"mandatory":"optional";found.mandatory=mandatory;}
+   else rows.push({stage,code,name,pathway:pathwayValue,type:mandatory?"mandatory":"optional",mandatory});
+  }
  }
  // Collapse duplicate template entries for the same stage and learning-area code.
  // A single catalogue record can belong to several pathways; do not create one DB row per pathway.
@@ -187,6 +212,34 @@ export async function syncSchoolLearningAreas(db,schoolId,curriculum,levels){
  // Do not deactivate unmatched learning areas during catalogue synchronization.
  // Catalogue changes and curriculum selection edits must never erase a school's offering or historical learner allocations.
  if(statements.length)await db.batch(statements);
+ // Reconcile every grade offering to one phase-level catalogue identity. The
+ // compatibility rows retain their IDs for marks, enrolments and timetables.
+ const linkedRows=await db.prepare("SELECT id,stage_code,code,catalogue_code,name,pathway,pathways_json,is_active,is_mandatory,subject_type,source_template,school_customized,weekly_lessons,double_lessons_per_week FROM learning_areas WHERE school_id=? AND curriculum=?").bind(schoolId,curriculum).all();
+ const pathwayKey=raw=>{
+  let values=raw||[];if(typeof values==="string"){try{const parsed=JSON.parse(values);values=Array.isArray(parsed)?parsed:[parsed]}catch{values=[values]}}
+  return [...new Set((Array.isArray(values)?values:[values]).map(v=>String(v||"").trim().toLowerCase()).filter(Boolean))].sort().join("|");
+ };
+ const identityKey=row=>[phaseForStage(row.stage_code),String(row.catalogue_code||row.code||row.name||"").trim().toUpperCase(),pathwayKey(row.pathways_json||row.pathway)].join("|");
+ const identities=new Map();
+ for(const row of linkedRows.results||[]){
+  const key=identityKey(row);if(identities.has(key))continue;
+  const phase=phaseForStage(row.stage_code),code=String(row.catalogue_code||row.code||row.name||"").trim().toUpperCase(),paths=pathwayKey(row.pathways_json||row.pathway);
+  let pathsJson=row.pathways_json||null;if(!pathsJson&&row.pathway)pathsJson=JSON.stringify([row.pathway]);
+  identities.set(key,{id:makeId(),phase,code,paths,pathsJson,row});
+ }
+ const identityRows=[...identities.values()];
+ for(let i=0;i<identityRows.length;i+=50){
+  await db.batch(identityRows.slice(i,i+50).map(item=>db.prepare("INSERT OR IGNORE INTO learning_area_catalogue(id,school_id,curriculum,phase_key,code,name,pathways_json,pathways_key,is_active,is_mandatory,subject_type,weekly_lessons,double_lessons_per_week,source_template,school_customized) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(item.id,schoolId,curriculum,item.phase,item.code,item.row.name,item.pathsJson,item.paths,Number(item.row.is_active??1),Number(item.row.is_mandatory??0),item.row.subject_type||"learning_area",Number(item.row.weekly_lessons)||3,Number(item.row.double_lessons_per_week)||0,item.row.source_template||template,Number(item.row.school_customized)||0)));
+ }
+ const centralRows=await db.prepare("SELECT id,phase_key,code,pathways_key FROM learning_area_catalogue WHERE school_id=? AND curriculum=?").bind(schoolId,curriculum).all();
+ const centralByKey=new Map((centralRows.results||[]).map(row=>[[row.phase_key,row.code,row.pathways_key||""].join("|"),row.id]));
+ const linkStatements=[];
+ for(const row of linkedRows.results||[]){
+  const key=identityKey(row),centralId=centralByKey.get(key);
+  if(centralId&&row.catalogue_id!==centralId)linkStatements.push(db.prepare("UPDATE learning_areas SET catalogue_id=? WHERE id=? AND school_id=?").bind(centralId,row.id,schoolId));
+ }
+ for(let i=0;i<linkStatements.length;i+=50)await db.batch(linkStatements.slice(i,i+50));
+
 }
 function mapSchool(row){
   let meta={};
