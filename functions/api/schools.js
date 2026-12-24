@@ -215,16 +215,17 @@ export async function syncSchoolLearningAreas(db,schoolId,curriculum,levels){
  // Reconcile every grade offering to one phase-level catalogue identity. The
  // compatibility rows retain their IDs for marks, enrolments and timetables.
  const linkedRows=await db.prepare("SELECT id,stage_code,code,catalogue_code,name,pathway,pathways_json,is_active,is_mandatory,subject_type,source_template,school_customized,weekly_lessons,double_lessons_per_week FROM learning_areas WHERE school_id=? AND curriculum=?").bind(schoolId,curriculum).all();
- const pathwayKey=raw=>{
+ const pathwayValues=raw=>{
   let values=raw||[];if(typeof values==="string"){try{const parsed=JSON.parse(values);values=Array.isArray(parsed)?parsed:[parsed]}catch{values=[values]}}
-  return [...new Set((Array.isArray(values)?values:[values]).map(v=>String(v||"").trim().toLowerCase()).filter(Boolean))].sort().join("|");
+  return [...new Set((Array.isArray(values)?values:[values]).map(v=>String(v||"").trim()).filter(Boolean))].sort((a,b)=>a.toLowerCase().localeCompare(b.toLowerCase()));
  };
+ const pathwayKey=raw=>pathwayValues(raw).map(v=>v.toLowerCase()).join("|");
  const identityKey=row=>[phaseForStage(row.stage_code),String(row.catalogue_code||row.code||row.name||"").trim().toUpperCase(),pathwayKey(row.pathways_json||row.pathway)].join("|");
  const identities=new Map();
  for(const row of linkedRows.results||[]){
   const key=identityKey(row);if(identities.has(key))continue;
   const phase=phaseForStage(row.stage_code),code=String(row.catalogue_code||row.code||row.name||"").trim().toUpperCase(),paths=pathwayKey(row.pathways_json||row.pathway);
-  let pathsJson=row.pathways_json||null;if(!pathsJson&&row.pathway)pathsJson=JSON.stringify([row.pathway]);
+  const pathValues=pathwayValues(row.pathways_json||row.pathway);let pathsJson=pathValues.length?JSON.stringify(pathValues):null;
   identities.set(key,{id:makeId(),phase,code,paths,pathsJson,row});
  }
  const identityRows=[...identities.values()];
