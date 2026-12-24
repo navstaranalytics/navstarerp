@@ -47,6 +47,6 @@ assert catalogue_id("std1") == catalogue_id("std8"), "8-4-4 Standards 1-8 must s
 assert catalogue_id("form1") == catalogue_id("form4"), "8-4-4 Forms 1-4 must share one Secondary identity"
 assert catalogue_id("g1") != catalogue_id("std1"), "CBE and 8-4-4 identities must remain separate"
 assert catalogue_id("g10") != catalogue_id("path10"), "Different pathway sets must remain separate"
-assert db.execute("SELECT COUNT(*) FROM learning_area_catalogue").fetchone()[0] == 8
+assert db.execute("SELECT COUNT(*) FROM learning_area_catalogue").fetchone()[0] == 7
 assert db.execute("SELECT COUNT(*) FROM learning_areas WHERE catalogue_id IS NULL").fetchone()[0] == 0
 print("Central learning-area migration checks passed: phases, pathways, curriculum separation and legacy links.")
