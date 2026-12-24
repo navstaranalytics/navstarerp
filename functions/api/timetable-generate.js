@@ -295,7 +295,7 @@ export async function onRequestPost({request,env}){
    });
    const slots=slotCache.get(scheduleProfileFor(bundle.members[0].allocation))||[];
    const slotByKey=new Map(slots.map(slot=>[String(slot.weekday)+"|"+String(slot.period),slot]));
-   bundle.nextSlotByKey=new Map(slots.map(slot=>[String(slot.weekday)+"|"+String(slot.period),slotByKey.get(String(slot.weekday)+"|"+String(slot.period+1))||null]));
+   bundle.nextSlotByKey=new Map(slots.map(slot=>{const next=slotByKey.get(String(slot.weekday)+"|"+String(slot.period+1))||null;return[String(slot.weekday)+"|"+String(slot.period),next&&next.weekday===slot.weekday&&next.start===slot.end?next:null]}));
   }
   const candidateSlots=bundle=>{
    const dailySlots=slotCache.get(scheduleProfileFor(bundle.members[0].allocation))||[];
