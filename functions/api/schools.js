@@ -145,22 +145,30 @@ export async function syncSchoolLearningAreas(db,schoolId,curriculum,levels){
  const phaseForStage=stage=>{
   const code=String(stage||"").toUpperCase().replace(/\s+/g,"");
   if(/cbe|cbc|competency/i.test(curriculum)){
-   if(/^PP[12]$/.test(code))return "Pre-Primary";
-   if(/^G[1-6]$/.test(code))return "Primary";
-   if(/^G[7-9]$/.test(code))return "Junior School";
-   if(/^G1[0-2]$/.test(code))return "Senior School";
+   if(/^PP[12]$/.test(code))return "CBE_PRE_PRIMARY";
+   if(/^G[1-6]$/.test(code))return "CBE_PRIMARY";
+   if(/^G[7-9]$/.test(code))return "CBE_JUNIOR";
+   if(/^G1[0-2]$/.test(code))return "CBE_SENIOR";
   }
   if(/8-4-4|844/i.test(curriculum)){
-   if(/^STD[1-8]$/.test(code))return "Primary";
-   if(/^(FORM|F)[1-4]$/.test(code))return "Secondary";
+   if(/^STD[1-8]$/.test(code))return "844_PRIMARY";
+   if(/^(FORM|F)[1-4]$/.test(code))return "844_SECONDARY";
   }
   return "GRADE:"+code;
  };
  const phaseForLevel=level=>{
   const value=String(level||"").trim();
   if(stageSet.has(value))return phaseForStage(value);
-  if(value==="8-4-4 Primary")return "Primary";
-  if(value==="8-4-4 Secondary")return "Secondary";
+  if(/cbe|cbc|competency/i.test(curriculum)){
+   if(value==="Pre-Primary")return "CBE_PRE_PRIMARY";
+   if(value==="Primary")return "CBE_PRIMARY";
+   if(value==="Junior School")return "CBE_JUNIOR";
+   if(value==="Senior School")return "CBE_SENIOR";
+  }
+  if(/8-4-4|844/i.test(curriculum)){
+   if(value==="Primary"||value==="8-4-4 Primary")return "844_PRIMARY";
+   if(value==="Secondary"||value==="8-4-4 Secondary")return "844_SECONDARY";
+  }
   return value;
  };
  for(const item of catalogue){
