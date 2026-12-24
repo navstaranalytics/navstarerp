@@ -47,7 +47,7 @@ export async function onRequestPost({request,env}){
   if(!["school","class"].includes(generationScope))return json({ok:false,error:"Choose whole-school or specific-class timetable generation."},400);
   if(generationScope==="class"){if(!targetGradeId)return json({ok:false,error:"Select the class whose timetable should be generated."},400);grades=grades.filter(x=>x.id===targetGradeId);if(!grades.length)return json({ok:false,error:"The selected class is not active in this school."},404);}
   if(!grades.length)return json({ok:false,error:"No active classes are configured for this school."},409);
-  const areaRows=await env.DB.prepare("SELECT id,name,code,subject_type,is_mandatory,weekly_lessons,double_lessons_per_week,curriculum,stage_code,pathway,pathways_json FROM learning_areas WHERE school_id=? AND is_active=1 ORDER BY name").bind(schoolId).all();
+  const areaRows=await env.DB.prepare("SELECT id,name,code,subject_type,department_id,is_mandatory,weekly_lessons,double_lessons_per_week,curriculum,stage_code,pathway,pathways_json FROM learning_areas WHERE school_id=? AND is_active=1 ORDER BY name").bind(schoolId).all();
   const allAreas=areaRows.results||[],gradeIds=grades.map(x=>x.id);
   const streamRows=await env.DB.prepare("SELECT id,grade_level_id,name,pathway_mode,pathway,pathways_json FROM streams WHERE school_id=? AND status='active' AND grade_level_id IN ("+gradeIds.map(()=>"?").join(",")+") ORDER BY grade_level_id,name").bind(schoolId,...gradeIds).all();
   const streamsByGrade=new Map();for(const st of streamRows.results||[]){if(!streamsByGrade.has(st.grade_level_id))streamsByGrade.set(st.grade_level_id,[]);streamsByGrade.get(st.grade_level_id).push(st)}
@@ -87,7 +87,7 @@ export async function onRequestPost({request,env}){
     const resolved=resolveTeacher(grade,area,stream?.id||null);
     if(resolved.conflict)allocationConflicts.push({class:grade.grade_name,stream:stream?.name||"All streams",learningArea:area.name,teachers:resolved.conflict});
     const chosen=resolved.teacher||null;
-    allocations.push({...grade,grade_level_id:grade.id,stream_id:stream?.id||null,stream_name:stream?.name||"All streams",learning_area_id:area.id,area_name:area.name,subject_type:area.subject_type,is_mandatory:area.is_mandatory,weekly_lessons:area.weekly_lessons,double_lessons_per_week:area.double_lessons_per_week,staff_id:chosen?.staff_id||null,user_id:chosen?.user_id||null,staff_number:chosen?.staff_number||null,teacher_name:chosen?.teacher_name||null,employment_status:chosen?"active":null,pathway:chosen?.pathway||null});
+    allocations.push({...grade,grade_level_id:grade.id,stream_id:stream?.id||null,stream_name:stream?.name||"All streams",learning_area_id:area.id,area_name:area.name,subject_type:area.subject_type,department_id:area.department_id||null,is_mandatory:area.is_mandatory,weekly_lessons:area.weekly_lessons,double_lessons_per_week:area.double_lessons_per_week,staff_id:chosen?.staff_id||null,user_id:chosen?.user_id||null,staff_number:chosen?.staff_number||null,teacher_name:chosen?.teacher_name||null,employment_status:chosen?"active":null,pathway:chosen?.pathway||null});
    }
   }
   if(allocationConflicts.length)return json({ok:false,error:"Repeated identical allocation rows were automatically consolidated. Some class, stream, learning area and pathway combinations still have more than one different teacher assigned. Keep the correct teacher and remove the other assignment(s), then generate again.",duplicatesRemoved:duplicateIds.length,allocationConflicts:allocationConflicts.slice(0,30)},409);
@@ -317,7 +317,7 @@ export async function onRequestPost({request,env}){
   for(const bundle of bundles){
    bundle.distinctTeachers=bundle.members.every((member,index)=>!member.allocation.staff_id||bundle.members.slice(0,index).every(other=>String(other.allocation.staff_id||"")!==String(member.allocation.staff_id)||String(other.allocation.learning_area_id)===String(member.allocation.learning_area_id)&&String(other.allocation.stream_id||"")!==String(member.allocation.stream_id||"")));
    bundle.memberMeta=bundle.members.map(member=>{
-    const allocation=member.allocation,gradeId=String(allocation.grade_level_id),streamId=String(allocation.stream_id||""),areaId=String(allocation.learning_area_id);
+    const allocation=member.allocation,gradeId=String(allocation.grade_level_id),streamId=String(allocation.stream_id||""),areaId=String(allocation.learning_area_id),departmentId=String(allocation.department_id||"");
     const rule=dailyDistributionRules.find(item=>item.grade_level_id===gradeId&&item.learning_area_id===areaId&&(!item.stream_ids.length||item.stream_ids.includes(streamId)));
     const days=slotCache.get(scheduleProfileFor(allocation))||[];
     const teachingDays=[...new Set(days.map(x=>x.weekday))].sort((x,y)=>x-y);
@@ -325,7 +325,7 @@ export async function onRequestPost({request,env}){
     const weeklySessions=Math.max(1,sessionCount);
     const defaultMax=Math.max(1,Math.ceil(sessionCount/Math.max(1,teachingDays.length)));
     const maxSessionsPerDay=rule?Math.max(rule.target_sessions_per_day,rule.max_sessions_per_day):Math.max(1,defaultMax);
-    return {gradeId,streamId,areaId,rule,teachingDays,dayPosition:new Map(teachingDays.map((value,index)=>[value,index])),weeklySessions,maxSessionsPerDay,sequences:preferredSubjectSequences.filter(pair=>pair.grade_level_id===gradeId&&(!pair.stream_ids.length||pair.stream_ids.includes(streamId)))};
+    return {gradeId,streamId,areaId,departmentId,rule,teachingDays,dayPosition:new Map(teachingDays.map((value,index)=>[value,index])),weeklySessions,maxSessionsPerDay,sequences:preferredSubjectSequences.filter(pair=>pair.grade_level_id===gradeId&&(!pair.stream_ids.length||pair.stream_ids.includes(streamId)))};
    });
    const slots=slotCache.get(scheduleProfileFor(bundle.members[0].allocation))||[];
    const slotByKey=new Map(slots.map(slot=>[String(slot.weekday)+"|"+String(slot.period),slot]));
@@ -365,13 +365,15 @@ export async function onRequestPost({request,env}){
     const idealGap=meta.teachingDays.length/meta.weeklySessions;
     const spacingPenalty=scheduledDays.length?Math.max(0,idealGap-nearestGap)*3000:0;
     const adjacentRepeat=scheduledDays.some(value=>Math.abs(value-candidatePosition)===1)?1:0;
+    const sameClass=(classOccupancy.get(String(day)+"|"+meta.gradeId)||[]).filter(row=>String(row.stream_id||"")===meta.streamId);
+    const departmentAdjacent=!!meta.departmentId&&sameClass.some(row=>String(row.department_id||"")===meta.departmentId&&(Number(row.period)===Number(slots[0].period)-1||Number(row.period)===Number(slots[slots.length-1].period)+1));
+    const departmentPenalty=departmentAdjacent?1000000:0;
     const sequenceBonus=meta.sequences.reduce((bonus,pair)=>{
-     const sameClass=(classOccupancy.get(String(day)+"|"+meta.gradeId)||[]).filter(row=>String(row.stream_id||"")===meta.streamId);
      const previousArea=sameClass.some(row=>Number(row.period)===Number(slots[0].period)-1&&String(row.learning_area_id)===pair.from_learning_area_id);
      const nextArea=sameClass.some(row=>Number(row.period)===Number(slots[0].period)+slots.length&&String(row.learning_area_id)===pair.to_learning_area_id);
      return bonus+((meta.areaId===pair.to_learning_area_id&&previousArea)||(meta.areaId===pair.from_learning_area_id&&nextArea)?-900:0);
     },0);
-    return total+sequenceBonus+spacingPenalty+adjacentRepeat*7000+overTarget*2400+sessionLoad*5000+dayLoad*100+(previous+next)*12+classToday*45+classAdjacent*18+alreadyDouble*10000+periodBalance;
+    return total+departmentPenalty+sequenceBonus+spacingPenalty+adjacentRepeat*7000+overTarget*2400+sessionLoad*5000+dayLoad*100+(previous+next)*12+classToday*45+classAdjacent*18+alreadyDouble*10000+periodBalance;
    },0);
    candidates.sort((a,b)=>spreadScore(a)-spreadScore(b));
    return candidates;
