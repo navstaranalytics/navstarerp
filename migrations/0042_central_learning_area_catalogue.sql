@@ -1,8 +1,6 @@
 -- Establish one canonical learning-area identity per school, curriculum and phase.
--- Existing grade-specific learning_areas rows are retained as compatibility/offering
--- records because assessments, teacher allocations, learner selections and timetable
--- entries reference their IDs. Each legacy row is linked to one canonical catalogue
--- record so application modules can migrate safely without losing history.
+-- Keep legacy grade-specific rows as compatibility/offering records because existing
+-- assessments, teacher allocations, learner selections and timetable entries reference them.
 
 CREATE TABLE IF NOT EXISTS learning_area_catalogue (
   id TEXT PRIMARY KEY,
@@ -12,22 +10,20 @@ CREATE TABLE IF NOT EXISTS learning_area_catalogue (
   code TEXT NOT NULL,
   name TEXT NOT NULL,
   pathways_json TEXT,
+  pathways_key TEXT NOT NULL DEFAULT '',
   is_active INTEGER NOT NULL DEFAULT 1,
   is_mandatory INTEGER NOT NULL DEFAULT 0,
-  subject_type TEXT NOT NULL DEFAULT 'learning_area',
+  subject_type TEXT NOT NULL DEFAULT 'optional',
   weekly_lessons INTEGER NOT NULL DEFAULT 3,
   double_lessons_per_week INTEGER NOT NULL DEFAULT 0,
   source_template TEXT,
   school_customized INTEGER NOT NULL DEFAULT 0,
-  department_id TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 ALTER TABLE learning_areas ADD COLUMN catalogue_id TEXT;
 
--- Map each existing grade-specific record to a curriculum phase. Unrecognised
--- stage codes deliberately remain grade-specific instead of being merged unsafely.
 WITH classified AS (
   SELECT
     la.*,
@@ -65,28 +61,26 @@ canonical AS (
     MAX(COALESCE(canonical_pathways,'')) AS pathways_json,
     MAX(is_active) AS is_active,
     MAX(is_mandatory) AS is_mandatory,
-    MAX(COALESCE(subject_type,'learning_area')) AS subject_type,
-    MAX(COALESCE(weekly_lessons,3)) AS weekly_lessons,
-    MAX(COALESCE(double_lessons_per_week,0)) AS double_lessons_per_week,
+    MAX(COALESCE(subject_type,'optional')) AS subject_type,
     MAX(COALESCE(source_template,'')) AS source_template,
-    MAX(COALESCE(school_customized,0)) AS school_customized,
-    MAX(COALESCE(department_id,'')) AS department_id
+    MAX(COALESCE(school_customized,0)) AS school_customized
   FROM classified
   GROUP BY school_id,curriculum,phase_key,canonical_code,COALESCE(canonical_pathways,'')
 )
 INSERT OR IGNORE INTO learning_area_catalogue
-  (id,school_id,curriculum,phase_key,code,name,pathways_json,is_active,is_mandatory,
-   subject_type,weekly_lessons,double_lessons_per_week,source_template,school_customized,department_id)
-SELECT canonical_id,school_id,curriculum,phase_key,canonical_code,name,
-       NULLIF(pathways_json,''),is_active,is_mandatory,subject_type,weekly_lessons,
-       double_lessons_per_week,NULLIF(source_template,''),school_customized,NULLIF(department_id,'')
+  (id,school_id,curriculum,phase_key,code,name,pathways_json,pathways_key,is_active,is_mandatory,
+   subject_type,source_template,school_customized)
+SELECT canonical_id,school_id,curriculum,phase_key,canonical_code,
+       name,NULLIF(pathways_json,''),pathways_key,is_active,is_mandatory,
+       subject_type,NULLIF(source_template,''),school_customized
 FROM canonical;
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_learning_area_catalogue_identity
+  ON learning_area_catalogue(school_id,curriculum,phase_key,code,pathways_key);
 
 WITH classified AS (
   SELECT
-    la.id,
-    la.school_id,
-    la.curriculum,
+    la.id, la.school_id, la.curriculum,
     CASE
       WHEN lower(la.curriculum) LIKE '%cbe%' OR lower(la.curriculum) LIKE '%cbc%'
         OR lower(la.curriculum) LIKE '%competency%' THEN
@@ -120,7 +114,7 @@ SET catalogue_id = (
     AND lac.curriculum=classified.curriculum
     AND lac.phase_key=classified.phase_key
     AND lac.code=classified.canonical_code
-    AND COALESCE(lac.pathways_json,'')=COALESCE(classified.canonical_pathways,'')
+    AND lac.pathways_key=COALESCE(classified.canonical_pathways,'')
   LIMIT 1
 )
 FROM classified
